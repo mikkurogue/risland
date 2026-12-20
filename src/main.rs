@@ -190,7 +190,7 @@ fn open(cx: &mut App, config: &Config, font: &SharedString) {
     let exclusive_zone = if config.ignore_exclusive_zones {
         -1.0
     } else if config.reserves_space() {
-        island::RESERVED_H
+        config.height + 6.0
     } else {
         0.0
     };

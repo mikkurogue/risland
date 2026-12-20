@@ -33,9 +33,6 @@ use crate::spring::Spring;
 
 // ------------------------------------------------------------ geometry
 
-const COMPACT_H: f32 = 36.0;
-/// The space `reserve_space` claims: the compact island and a gap below it.
-pub const RESERVED_H: f32 = COMPACT_H + 6.0;
 const PILL_W: f32 = 120.0;
 const CLOCK_W: f32 = 108.0;
 const METER_W: f32 = 300.0;
@@ -431,6 +428,7 @@ impl Island {
 
         let shape = |v: f32| Spring::new(f64::from(v), SHAPE_RESPONSE, SHAPE_DAMPING, 0.05);
         let hidden = cfg.idle == IdleStyle::Hidden;
+        let h = cfg.height;
         Self {
             font,
             tx,
@@ -442,9 +440,9 @@ impl Island {
             output,
             primary,
             awaiting_tray_menu: false,
-            width: shape(if hidden { COMPACT_H } else { CLOCK_W }),
-            height: shape(COMPACT_H),
-            radius: shape(COMPACT_H / 2.0),
+            width: shape(if hidden { h } else { CLOCK_W }),
+            height: shape(h),
+            radius: shape(h / 2.0),
             hover: Spring::new(0.0, 0.18, 1.0, 0.002),
             visibility: Spring::new(if hidden { 0.0 } else { 1.0 }, 0.22, 1.0, 0.002),
             meter: Spring::new(0.0, 0.18, 1.0, 0.001),
@@ -1012,12 +1010,13 @@ impl Island {
 
     /// Width, height and corner radius of `view`.
     fn target_size(&self, view: View, window: &Window) -> (f32, f32, f32) {
-        let pill = |w: f32| (w, COMPACT_H, COMPACT_H / 2.0);
+        let h = self.cfg.height;
+        let pill = |w: f32| (w, h, h / 2.0);
         match view {
             View::Info => match self.cfg.idle {
                 IdleStyle::Info => pill(self.compact.width()),
                 IdleStyle::Pill => pill(PILL_W),
-                IdleStyle::Hidden => pill(COMPACT_H * 2.0),
+                IdleStyle::Hidden => pill(h * 2.0),
             },
             View::Volume | View::Brightness => pill(METER_W),
             View::Label => {
@@ -1281,7 +1280,7 @@ impl Render for Island {
         self.apply_input_region(window);
 
         let s = self.shape();
-        let lift = ((s.h - COMPACT_H) / 60.0).clamp(0.0, 1.0);
+        let lift = ((s.h - self.cfg.height) / 60.0).clamp(0.0, 1.0);
         let mut island = div()
             .id("island")
             .absolute()
