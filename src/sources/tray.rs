@@ -516,7 +516,8 @@ fn read_item(conn: &Connection, key: &str) -> Option<TrayItem> {
     } else {
         None
     }
-    .or_else(|| icon_from("IconName", "IconPixmap"));
+    .or_else(|| icon_from("IconName", "IconPixmap"))
+    .map(crate::icon_theme::shrink);
 
     let title = [text("Title"), text("Id")]
         .into_iter()

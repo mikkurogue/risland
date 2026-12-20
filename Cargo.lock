@@ -4133,6 +4133,7 @@ dependencies = [
  "gpui_platform",
  "image",
  "jiff",
+ "libc",
  "rustix",
  "serde",
  "serde_json",

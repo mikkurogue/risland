@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Mutex, OnceLock};
 
+use crate::event::IconData;
+
 /// The size icons are wanted at; the nearest match wins, SVG beats bitmaps.
 const WANTED: u32 = 64;
 
@@ -202,11 +204,64 @@ pub fn lookup(name: &str, extra_dirs: &[PathBuf]) -> Option<PathBuf> {
         .find(|p| p.is_file() && p.extension().is_some_and(|e| e != "xpm"))
 }
 
+/// `icon` at most `WANTED` pixels on its longer side. Apps send pictures
+/// and point at files far bigger than an icon is drawn; the island would
+/// keep each one, once per output, at full size. SVGs stay files: they are
+/// drawn at the size they are shown.
+pub fn shrink(icon: IconData) -> IconData {
+    let image = match &icon {
+        IconData::Rgba {
+            width,
+            height,
+            rgba,
+        } if (*width).max(*height) > WANTED => {
+            match image::RgbaImage::from_raw(*width, *height, rgba.to_vec()) {
+                Some(image) => image,
+                None => return icon,
+            }
+        }
+        IconData::File(path)
+            if !path
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("svg")) =>
+        {
+            match image::ImageReader::open(path)
+                .ok()
+                .and_then(|r| r.with_guessed_format().ok())
+                .and_then(|r| r.into_dimensions().ok())
+            {
+                Some((w, h)) if w.max(h) > WANTED => {}
+                _ => return icon,
+            }
+            match image::open(path) {
+                Ok(image) => image.into_rgba8(),
+                Err(_) => return icon,
+            }
+        }
+        _ => return icon,
+    };
+    let (w, h) = fit(image.width(), image.height());
+    let small = image::imageops::thumbnail(&image, w, h);
+    IconData::Rgba {
+        width: small.width(),
+        height: small.height(),
+        rgba: small.into_raw().into(),
+    }
+}
+
+/// `width` × `height` scaled to fit `WANTED`, keeping the aspect ratio.
+fn fit(width: u32, height: u32) -> (u32, u32) {
+    let long = width.max(height).max(1);
+    let scale =
+        |n: u32| ((u64::from(n) * u64::from(WANTED)).div_ceil(u64::from(long)) as u32).max(1);
+    (scale(width), scale(height))
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use super::{best, dir_size};
+    use super::{IconData, best, dir_size, shrink};
 
     #[test]
     fn reads_directory_sizes() {
@@ -235,5 +290,24 @@ mod tests {
         assert_eq!(best(&sizes), Some(p("128")), "nearest larger than 64");
         let with_svg = [(16, p("16")), (0, p("svg"))];
         assert_eq!(best(&with_svg), Some(p("svg")), "svg wins");
+    }
+
+    #[test]
+    fn shrinks_big_pixel_icons_only() {
+        let icon = |w: u32, h: u32| IconData::Rgba {
+            width: w,
+            height: h,
+            rgba: vec![255; (w * h * 4) as usize].into(),
+        };
+        let size = |icon: IconData| match icon {
+            IconData::Rgba { width, height, .. } => (width, height),
+            IconData::File(_) => (0, 0),
+        };
+        assert_eq!(
+            size(shrink(icon(256, 128))),
+            (64, 32),
+            "fits the longer side"
+        );
+        assert_eq!(size(shrink(icon(48, 48))), (48, 48), "small icons stay");
     }
 }

@@ -5,6 +5,7 @@ mod event;
 mod icon_theme;
 mod icons;
 mod island;
+mod memory;
 mod reload;
 mod sources;
 mod spring;
@@ -38,6 +39,7 @@ Options:
   -V, --version      Print the version";
 
 fn main() -> ExitCode {
+    memory::tune();
     let mut config_path = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
