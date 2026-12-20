@@ -3,8 +3,12 @@
 An iOS-style dynamic island for [niri](https://github.com/YaLTeR/niri) and
 [Hyprland](https://hyprland.org), written in Rust with [GPUI](https://gpui.rs).
 
-<img width="212" height="46" alt="image" src="https://github.com/user-attachments/assets/07fdd824-8290-4b39-b472-9631a20bba30" />
-<img width="458" height="240" alt="image" src="https://github.com/user-attachments/assets/a83b3171-9b0d-4204-90a4-9c7ad441e3d7" />
+<img width="226" height="54" alt="image" src="https://github.com/user-attachments/assets/26890e3e-bd59-4a0c-ad64-7f44a827d667" />
+<img width="295" height="44" alt="image" src="https://github.com/user-attachments/assets/cd9e6622-aa59-4e78-9059-ee2f0822c7f4" />
+
+<img width="468" height="303" alt="image" src="https://github.com/user-attachments/assets/0797f0b1-7064-480a-a1a8-05ec57c43461" />
+<img width="461" height="415" alt="image" src="https://github.com/user-attachments/assets/d17e5645-a69d-4bd0-93db-2b463fca4e15" />
+
 
 
 A black pill at the top of the screen shows the current workspace, the
