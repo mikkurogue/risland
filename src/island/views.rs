@@ -12,8 +12,8 @@ use super::{
     BAR_COUNT, COMPACT_GAP, COMPACT_ITEM_GAP, COMPACT_PAD, FOOTER_H, GREEN, Hud, IconImage, Island,
     MENU_MAX_LIST_H, MENU_PAD, MENU_ROW_H, MENU_SEP_H, MENU_TITLE_H, MediaAction, MediaLayout,
     Menu, NOTE_GAP, NOTE_H, NOTES_BOTTOM, NOTES_HEADER_H, Note, PANEL_CLOCK_H, PANEL_MEDIA_H,
-    PANEL_NOTES, RED, TOAST_ACTIONS_H, TOAST_H, View, format_time, hud_texts, menu_level, tint,
-    white,
+    PANEL_NOTES, PANEL_W, RED, TOAST_ACTIONS_H, TOAST_H, View, format_time, hud_texts, menu_level,
+    tint, white,
 };
 use crate::config::IdleStyle;
 use crate::icons;
@@ -502,8 +502,7 @@ impl Island {
         let Some(media) = &self.media else {
             return div().into_any_element();
         };
-        let w = self.shape().w;
-        let l = MediaLayout::new(w);
+        let l = MediaLayout::new(PANEL_W);
         let at = |x: f32, y: f32| div().absolute().left(px(x)).top(px(y));
 
         let mut root = div()

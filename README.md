@@ -100,6 +100,7 @@ these are the defaults:
 layer = "top"                 # background | bottom | top | overlay
 margin_top = 6
 ignore_exclusive_zones = false # true: sit over bars instead of below them
+reserve_space = true          # false: float over windows instead
 idle = "info"                 # info (clock + media) | pill (empty) | hidden
 clock_24h = true
 # font = "Inter"              # unset uses fontconfig's sans-serif
@@ -122,6 +123,18 @@ notification_history = 20
 ```
 
 Unknown keys are an error, so typos do not pass silently.
+
+### Reserving space
+
+By default the island claims a strip at the top of the output, the way a bar
+does. Windows are then laid out below the compact island, and below any bar
+above it. Only the compact size is reserved: the expanded panel, popups and
+menus still open over windows. Set `reserve_space = false` to let the island
+float over windows instead.
+
+`ignore_exclusive_zones = true` turns the reservation off, because a surface
+that sits over other bars cannot also reserve space below them. Setting both
+`reserve_space = true` and `ignore_exclusive_zones = true` is an error.
 
 ## Power menu
 

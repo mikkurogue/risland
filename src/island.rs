@@ -34,6 +34,8 @@ use crate::spring::Spring;
 // ------------------------------------------------------------ geometry
 
 const COMPACT_H: f32 = 36.0;
+/// The space `reserve_space` claims: the compact island and a gap below it.
+pub const RESERVED_H: f32 = COMPACT_H + 6.0;
 const PILL_W: f32 = 120.0;
 const CLOCK_W: f32 = 108.0;
 const METER_W: f32 = 300.0;
@@ -85,10 +87,10 @@ const HOVER_GROW_H: f32 = 2.0;
 // ------------------------------------------------------------- timings
 
 /// Spring response and damping for the shape. Below 1.0 damping bounces.
-const SHAPE_RESPONSE: f64 = 0.45;
-const SHAPE_DAMPING: f64 = 0.7;
-const CONTENT_FADE_OUT: f64 = 0.08;
-const CONTENT_FADE_IN: f64 = 0.2;
+const SHAPE_RESPONSE: f64 = 0.34;
+const SHAPE_DAMPING: f64 = 0.8;
+const CONTENT_FADE_OUT: f64 = 0.06;
+const CONTENT_FADE_IN: f64 = 0.14;
 const COLLAPSE_DELAY: Duration = Duration::from_millis(450);
 /// The expanded view closes by itself if the pointer never comes back.
 const EXPANDED_IDLE_TIMEOUT: Duration = Duration::from_secs(6);
@@ -333,6 +335,8 @@ pub struct Island {
     last_frame: Option<Instant>,
     applied_input: Option<Option<[i32; 4]>>,
     compact: Compact,
+    /// Where the content's top-left corner sits inside the island.
+    content_origin: (f32, f32),
 
     hovered: bool,
     expanded: bool,
@@ -427,9 +431,9 @@ impl Island {
             width: shape(if hidden { COMPACT_H } else { CLOCK_W }),
             height: shape(COMPACT_H),
             radius: shape(COMPACT_H / 2.0),
-            hover: Spring::new(0.0, 0.25, 1.0, 0.002),
-            visibility: Spring::new(if hidden { 0.0 } else { 1.0 }, 0.3, 1.0, 0.002),
-            meter: Spring::new(0.0, 0.25, 1.0, 0.001),
+            hover: Spring::new(0.0, 0.18, 1.0, 0.002),
+            visibility: Spring::new(if hidden { 0.0 } else { 1.0 }, 0.22, 1.0, 0.002),
+            meter: Spring::new(0.0, 0.18, 1.0, 0.001),
             shown: View::Info,
             content_alpha: 1.0,
             bars: [0.2; BAR_COUNT],
@@ -437,6 +441,7 @@ impl Island {
             last_frame: None,
             applied_input: None,
             compact: Compact::default(),
+            content_origin: (0.0, 0.0),
             hovered: false,
             expanded: false,
             collapse_serial: 0,
@@ -1205,10 +1210,14 @@ impl Island {
         jiff::Zoned::now().strftime(fmt).to_string()
     }
 
-    /// The island-local position of a window position.
+    /// The content-local position of a window position.
     fn local(&self, position: Point<Pixels>) -> (f32, f32) {
         let s = self.shape();
-        (f32::from(position.x) - s.x, f32::from(position.y) - s.y)
+        let (ox, oy) = self.content_origin;
+        (
+            f32::from(position.x) - s.x - ox,
+            f32::from(position.y) - s.y - oy,
+        )
     }
 }
 
@@ -1262,14 +1271,18 @@ impl Render for Island {
                 inset: false,
             }]);
         }
-        // Content is laid out at the target size and clipped by the island,
-        // so it does not reflow while the shape springs.
+        // Content is laid out at its view's final size, centred in the island
+        // and clipped by it, so it does not reflow while the shape springs.
+        let (cw, ch, _) = self.target_size(self.shown, window);
+        // Wider shapes centre it; a growing panel reveals it from the top.
+        let oy = if s.h >= ch { (s.h - ch) / 2.0 } else { 0.0 };
+        self.content_origin = ((s.w - cw) / 2.0, oy);
         let content = div()
             .absolute()
-            .left_0()
-            .top_0()
-            .w(px(s.w))
-            .h(px(s.h))
+            .left(px(self.content_origin.0))
+            .top(px(self.content_origin.1))
+            .w(px(cw))
+            .h(px(ch))
             .opacity(self.content_alpha.clamp(0.0, 1.0) as f32)
             .child(self.content(cx));
 

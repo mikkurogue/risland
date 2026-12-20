@@ -176,8 +176,12 @@ fn open(cx: &mut App, config: Config, font: SharedString) {
         LayerKind::Top => Layer::Top,
         LayerKind::Overlay => Layer::Overlay,
     };
+    // -1 ignores other surfaces' zones; 0 sits below them; a positive zone
+    // also reserves that much, from the top edge, below the top margin.
     let exclusive_zone = if config.ignore_exclusive_zones {
         -1.0
+    } else if config.reserves_space() {
+        island::RESERVED_H
     } else {
         0.0
     };
@@ -198,7 +202,6 @@ fn open(cx: &mut App, config: Config, font: SharedString) {
             namespace: "risland".to_owned(),
             layer,
             anchor: Anchor::TOP,
-            // -1 ignores other surfaces' exclusive zones; 0 sits below them.
             exclusive_zone: Some(px(exclusive_zone)),
             exclusive_edge: None,
             margin: Some((px(config.margin_top as f32), px(0.0), px(0.0), px(0.0))),

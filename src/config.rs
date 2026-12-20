@@ -41,6 +41,10 @@ pub struct Config {
     pub margin_top: i32,
     /// Sit on top of bars instead of below their exclusive zone.
     pub ignore_exclusive_zones: bool,
+    /// Reserve a strip at the top of the output for the compact island, like
+    /// a bar does, so windows are laid out below it instead of under it.
+    /// Unset means yes, unless `ignore_exclusive_zones` is set.
+    pub reserve_space: Option<bool>,
     pub idle: IdleStyle,
     pub clock_24h: bool,
     /// Font family. Unset uses fontconfig's `sans-serif`.
@@ -73,6 +77,7 @@ impl Default for Config {
             layer: LayerKind::Top,
             margin_top: 6,
             ignore_exclusive_zones: false,
+            reserve_space: None,
             idle: IdleStyle::Info,
             clock_24h: true,
             font: None,
@@ -94,6 +99,11 @@ impl Default for Config {
 }
 
 impl Config {
+    /// Whether the island reserves space for itself.
+    pub fn reserves_space(&self) -> bool {
+        self.reserve_space.unwrap_or(!self.ignore_exclusive_zones)
+    }
+
     pub fn default_path() -> PathBuf {
         crate::util::config_dir()
             .join("risland")
@@ -104,10 +114,22 @@ impl Config {
     /// cannot be read or parsed is an error, so typos are not silently ignored.
     pub fn load(path: &Path) -> Result<Self, String> {
         match fs::read_to_string(path) {
-            Ok(text) => toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display())),
+            Ok(text) => Self::parse(&text).map_err(|e| format!("{}: {e}", path.display())),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
             Err(e) => Err(format!("{}: {e}", path.display())),
         }
+    }
+
+    fn parse(text: &str) -> Result<Self, String> {
+        let cfg: Self = toml::from_str(text).map_err(|e| e.to_string())?;
+        if cfg.reserve_space == Some(true) && cfg.ignore_exclusive_zones {
+            return Err(
+                "reserve_space and ignore_exclusive_zones cannot both be true: \
+                        a surface either reserves space or ignores other surfaces' space"
+                    .into(),
+            );
+        }
+        Ok(cfg)
     }
 }
 
@@ -121,6 +143,7 @@ mod tests {
         assert_eq!(cfg.idle, IdleStyle::Info, "idle defaults to info");
         assert_eq!(cfg.layer, LayerKind::Top, "layer defaults to top");
         assert_eq!(cfg.hud_timeout_ms, 1800, "hud timeout default");
+        assert!(cfg.reserves_space(), "space is reserved by default");
     }
 
     #[test]
@@ -131,6 +154,7 @@ mod tests {
             layer = "overlay"
             margin_top = 0
             ignore_exclusive_zones = true
+            reserve_space = false
             idle = "hidden"
             clock_24h = false
             font = "Inter"
@@ -165,6 +189,23 @@ mod tests {
         assert_eq!(cfg.layer, LayerKind::Overlay, "layer");
         assert_eq!(cfg.idle, IdleStyle::Hidden, "idle");
         assert_eq!(cfg.low_battery_levels, vec![15], "low battery levels");
+    }
+
+    #[test]
+    fn rejects_conflicting_zone_options() {
+        assert!(
+            Config::parse("reserve_space = true\nignore_exclusive_zones = true").is_err(),
+            "both at once must be rejected"
+        );
+        let ignoring = Config::parse("ignore_exclusive_zones = true").expect("valid alone");
+        assert!(
+            !ignoring.reserves_space(),
+            "ignoring zones turns the default off"
+        );
+        assert!(
+            Config::parse("reserve_space = true").is_ok(),
+            "reserve alone"
+        );
     }
 
     #[test]
