@@ -23,8 +23,8 @@ use gpui::{
 
 use crate::config::{Config, IdleStyle};
 use crate::event::{
-    ArtImage, AudioSink, Event, IconData, MediaInfo, MenuEntry, Notification, PowerAction,
-    PowerNotice, Privacy, RexStatus, TrayItem,
+    ArtImage, AudioSink, BluetoothDevice, Event, IconData, MediaInfo, MenuEntry, Notification,
+    PowerAction, PowerNotice, Privacy, RexStatus, TrayItem,
 };
 use crate::icons;
 use crate::sources::audio::Backend as AudioBackend;
@@ -422,6 +422,8 @@ pub struct Island {
     /// Images to free from the GPU atlas at the next frame.
     stale_images: Vec<Arc<RenderImage>>,
     battery: Option<(u8, bool)>,
+    /// The connected Bluetooth devices with their battery, for the panel.
+    bluetooth_devices: Vec<BluetoothDevice>,
     workspace: Option<String>,
     /// The layout's long and short name.
     layout: Option<(String, String)>,
@@ -564,6 +566,7 @@ impl Island {
             art: None,
             stale_images: Vec::new(),
             battery: None,
+            bluetooth_devices: Vec::new(),
             workspace: None,
             layout: None,
             rex: None,
@@ -694,6 +697,7 @@ impl Island {
                 connected,
                 battery,
             } if self.cfg.bluetooth => {
+                set_bluetooth_device(&mut self.bluetooth_devices, &name, connected, battery);
                 self.show_hud(
                     Hud::Bluetooth {
                         name,
@@ -1457,15 +1461,23 @@ impl Island {
         f32::from(line.width)
     }
 
-    /// The panel's width: wide enough for the footer and the privacy row.
+    /// The panel's width: wide enough for the footer, the privacy row and
+    /// the Bluetooth devices' row.
     fn measure_panel(&self, window: &Window) -> f32 {
         let privacy = if self.privacy_shown() {
             self.privacy_row_w(window)
         } else {
             0.0
         };
+        // The header block lays the Bluetooth row out with these sizes.
+        let bluetooth = if self.bluetooth_devices.iter().any(|d| d.battery.is_some()) {
+            self.bluetooth_row_w(window, 12.0, 22.0)
+        } else {
+            0.0
+        };
         self.footer_w(window)
             .max(privacy)
+            .max(bluetooth)
             .clamp(PANEL_W, PANEL_MAX_W)
     }
 
@@ -1807,6 +1819,28 @@ fn toast_lifetime(cfg: &Config, requested: Option<Duration>) -> (Duration, Durat
     (requested.unwrap_or(fallback).min(max), max)
 }
 
+/// Adds a connected device with its battery, or updates the one already
+/// known under `name`. A disconnect drops it.
+fn set_bluetooth_device(
+    devices: &mut Vec<BluetoothDevice>,
+    name: &str,
+    connected: bool,
+    battery: Option<u8>,
+) {
+    if connected {
+        if let Some(d) = devices.iter_mut().find(|d| d.name == name) {
+            d.battery = battery;
+        } else if let Some(b) = battery {
+            devices.push(BluetoothDevice {
+                name: name.to_owned(),
+                battery: Some(b),
+            });
+        }
+    } else {
+        devices.retain(|d| d.name != name);
+    }
+}
+
 /// The dim label and the bright value of a text activity.
 fn hud_texts(hud: &Hud) -> (String, String) {
     match hud {
@@ -1918,7 +1952,10 @@ impl Island {
 mod tests {
     use std::time::Duration;
 
-    use super::{Compact, Hud, MenuEntry, format_time, hud_texts, menu_level, toast_lifetime};
+    use super::{
+        BluetoothDevice, Compact, Hud, MenuEntry, format_time, hud_texts, menu_level,
+        set_bluetooth_device, toast_lifetime,
+    };
     use crate::config::Config;
 
     #[test]
@@ -1967,6 +2004,24 @@ mod tests {
             ("Disconnected".into(), "Headphones".into()),
             "without battery"
         );
+    }
+
+    #[test]
+    fn bluetooth_devices_track_events() {
+        let mut devices = Vec::new();
+        set_bluetooth_device(&mut devices, "Headphones", true, Some(80));
+        set_bluetooth_device(&mut devices, "Mouse", true, None);
+        set_bluetooth_device(&mut devices, "Headphones", true, Some(65));
+        assert_eq!(
+            devices,
+            vec![BluetoothDevice {
+                name: "Headphones".into(),
+                battery: Some(65)
+            }],
+            "only devices with a battery are kept"
+        );
+        set_bluetooth_device(&mut devices, "Headphones", false, None);
+        assert!(devices.is_empty(), "a disconnect drops the device");
     }
 
     #[test]

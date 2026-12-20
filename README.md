@@ -20,7 +20,7 @@ short-lived activities:
 - volume and brightness changes
 - workspace switches and keyboard-layout switches (niri and Hyprland IPC)
 - charger plugged in, low battery
-- Bluetooth devices connecting and disconnecting, with their battery level
+- Bluetooth devices connecting and disconnecting, with their battery level in the panel
 - notifications: risland is a notification daemon (org.freedesktop.Notifications)
 
 Click the island to expand it into a panel. The panel shows a media player
@@ -168,7 +168,8 @@ dnd = false                   # start with Do Not Disturb on
 timer = true                  # countdown timer in the panel
 timer_sound = true            # play a sound when it runs out
 privacy = true                # microphone, camera and screen share indicators
-bluetooth = true              # announce Bluetooth devices connecting
+bluetooth = true              # announce Bluetooth devices connecting and
+                              # show their battery levels in the panel
 
 [power]                       # see "Power menu" below
 # command = "~/.config/risland/power.sh"
