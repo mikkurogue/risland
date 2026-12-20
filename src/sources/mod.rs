@@ -2,6 +2,7 @@
 
 pub mod art;
 pub mod audio;
+pub mod bluetooth;
 pub mod compositor;
 pub mod dbus_value;
 pub mod mpris;

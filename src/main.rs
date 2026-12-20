@@ -23,7 +23,9 @@ use gpui::{
 use crate::config::{Config, LayerKind};
 use crate::event::Event;
 use crate::island::{Island, Setup};
-use crate::sources::{audio, compositor, mpris, notifications, privacy, rex, sysfs, tray};
+use crate::sources::{
+    audio, bluetooth, compositor, mpris, notifications, privacy, rex, sysfs, tray,
+};
 
 const USAGE: &str = "\
 Usage: risland [-c FILE]
@@ -162,6 +164,9 @@ fn open(cx: &mut App, config: &Config, font: &SharedString) {
     } else {
         None
     };
+    if config.bluetooth {
+        bluetooth::start(tx.clone());
+    }
     if config.privacy {
         privacy::start(tx.clone());
     }

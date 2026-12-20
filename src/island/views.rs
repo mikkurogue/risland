@@ -10,8 +10,8 @@ use gpui::{
 };
 
 use super::{
-    BAR_COUNT, COMPACT_GAP, COMPACT_ITEM_GAP, COMPACT_PAD, FOOTER_H, GREEN, Glyph, Hud, INDIGO,
-    IconImage, Island, MENU_MAX_LIST_H, MENU_PAD, MENU_ROW_H, MENU_SEP_H, MENU_TITLE_H,
+    BAR_COUNT, BLUE, COMPACT_GAP, COMPACT_ITEM_GAP, COMPACT_PAD, FOOTER_H, GREEN, Glyph, Hud,
+    INDIGO, IconImage, Island, MENU_MAX_LIST_H, MENU_PAD, MENU_ROW_H, MENU_SEP_H, MENU_TITLE_H,
     MediaAction, MediaLayout, Menu, NOTE_GAP, NOTE_H, NOTES_BOTTOM, NOTES_HEADER_H, Note, ORANGE,
     PANEL_CLOCK_H, PANEL_HEADER_H, PANEL_MEDIA_H, PANEL_NOTES, PANEL_W, PICKER_H, PICKER_ROW_H,
     PRIVACY_H, PRIVACY_ICON, PRIVACY_ICON_GAP, RECENT_ROW_H, RECENTS_HEADER_H, RED, TIMER_BUTTON_H,
@@ -371,6 +371,14 @@ impl Island {
                     Hud::LowBattery(p) => {
                         let level = f32::from(*p) / 100.0;
                         icons::battery(window, c, 22.0, level, white(0.5), color);
+                    }
+                    Hud::Bluetooth { connected, .. } => {
+                        let color = if *connected {
+                            tint(BLUE, 1.0)
+                        } else {
+                            white(0.5)
+                        };
+                        icons::bluetooth(window, c, 18.0, color);
                     }
                     Hud::Volume { .. } | Hud::Brightness(_) => {}
                 }

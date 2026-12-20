@@ -209,6 +209,13 @@ pub enum Event {
         recents: Vec<std::time::Duration>,
     },
     Privacy(Privacy),
+    /// A Bluetooth device connected or disconnected. `battery` is its charge
+    /// in percent, when it reports one.
+    Bluetooth {
+        name: String,
+        connected: bool,
+        battery: Option<u8>,
+    },
 }
 
 #[cfg(test)]

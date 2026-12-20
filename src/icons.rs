@@ -469,6 +469,21 @@ pub fn screen(window: &mut Window, c: Point<Pixels>, s: f32, color: Hsla) {
     );
 }
 
+/// The Bluetooth rune.
+pub fn bluetooth(window: &mut Window, c: Point<Pixels>, s: f32, color: Hsla) {
+    let (cx, cy) = (f32::from(c.x), f32::from(c.y));
+    let mut b = PathBuilder::stroke(px(0.09 * s));
+    b.move_to(pt(cx - 0.22 * s, cy - 0.2 * s));
+    b.line_to(pt(cx + 0.2 * s, cy + 0.2 * s));
+    b.line_to(pt(cx, cy + 0.42 * s));
+    b.line_to(pt(cx, cy - 0.42 * s));
+    b.line_to(pt(cx + 0.2 * s, cy - 0.2 * s));
+    b.line_to(pt(cx - 0.22 * s, cy + 0.2 * s));
+    if let Ok(path) = b.build() {
+        window.paint_path(path, color);
+    }
+}
+
 /// A diagonal cross.
 pub fn close(window: &mut Window, c: Point<Pixels>, s: f32, color: Hsla) {
     let (cx, cy) = (f32::from(c.x), f32::from(c.y));

@@ -148,12 +148,20 @@ const INDIGO: [f32; 3] = [0.37, 0.36, 0.9];
 /// A short-lived activity that takes over the compact island.
 #[derive(Debug, Clone, PartialEq)]
 enum Hud {
-    Volume { percent: u32, muted: bool },
+    Volume {
+        percent: u32,
+        muted: bool,
+    },
     Brightness(u32),
     Workspace(String),
     Layout(String),
     Charging(u8),
     LowBattery(u8),
+    Bluetooth {
+        name: String,
+        connected: bool,
+        battery: Option<u8>,
+    },
 }
 
 /// Which content is drawn. Changing it cross-fades the content.
@@ -644,6 +652,20 @@ impl Island {
             Event::NotesSeen => self.unread = 0,
             Event::Dnd(on) => self.dnd = on,
             Event::Privacy(privacy) => self.privacy = privacy,
+            Event::Bluetooth {
+                name,
+                connected,
+                battery,
+            } if self.cfg.bluetooth => {
+                self.show_hud(
+                    Hud::Bluetooth {
+                        name,
+                        connected,
+                        battery,
+                    },
+                    cx,
+                );
+            }
             Event::Timer { timer, recents } => {
                 self.timer = timer;
                 self.timer_recents = recents;
@@ -654,7 +676,8 @@ impl Island {
             Event::Volume { .. }
             | Event::Brightness { .. }
             | Event::Workspace { .. }
-            | Event::KeyboardLayout { .. } => {}
+            | Event::KeyboardLayout { .. }
+            | Event::Bluetooth { .. } => {}
         }
         cx.notify();
     }
@@ -1605,6 +1628,22 @@ fn hud_texts(hud: &Hud) -> (String, String) {
         Hud::Layout(name) => ("Keyboard".into(), name.clone()),
         Hud::Charging(p) => ("Charging".into(), format!("{p}%")),
         Hud::LowBattery(p) => ("Low Battery".into(), format!("{p}%")),
+        Hud::Bluetooth {
+            name,
+            connected,
+            battery,
+        } => {
+            let label = if *connected {
+                "Connected"
+            } else {
+                "Disconnected"
+            };
+            let value = match battery {
+                Some(p) => format!("{name} · {p}%"),
+                None => name.clone(),
+            };
+            (label.into(), value)
+        }
         Hud::Volume { percent, .. } | Hud::Brightness(percent) => {
             (String::new(), format!("{percent}%"))
         }
@@ -1624,7 +1663,7 @@ fn format_time(us: i64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Compact, MenuEntry, format_time, menu_level};
+    use super::{Compact, Hud, MenuEntry, format_time, hud_texts, menu_level};
 
     #[test]
     fn formats_times() {
@@ -1632,6 +1671,25 @@ mod tests {
         assert_eq!(format_time(65_000_000), "1:05", "minutes");
         assert_eq!(format_time(3_725_000_000), "1:02:05", "hours");
         assert_eq!(format_time(-5), "0:00", "negative");
+    }
+
+    #[test]
+    fn describes_bluetooth_devices() {
+        let hud = |connected, battery| Hud::Bluetooth {
+            name: "Headphones".into(),
+            connected,
+            battery,
+        };
+        assert_eq!(
+            hud_texts(&hud(true, Some(80))),
+            ("Connected".into(), "Headphones · 80%".into()),
+            "with battery"
+        );
+        assert_eq!(
+            hud_texts(&hud(false, None)),
+            ("Disconnected".into(), "Headphones".into()),
+            "without battery"
+        );
     }
 
     #[test]
