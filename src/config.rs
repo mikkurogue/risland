@@ -70,6 +70,8 @@ pub struct Config {
     /// Notifications kept in the expanded panel's history.
     pub notification_history: usize,
     pub power: crate::sources::power::PowerConfig,
+    /// Height of the compact island / bar in pixels.
+    pub height: f32,
 }
 
 impl Default for Config {
@@ -96,6 +98,7 @@ impl Default for Config {
             notifications: true,
             notification_history: 20,
             power: crate::sources::power::PowerConfig::default(),
+            height: 36.0,
         }
     }
 }
