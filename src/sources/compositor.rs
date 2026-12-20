@@ -19,11 +19,45 @@ use crate::sources::xkb;
 
 const RECONNECT_DELAY: Duration = Duration::from_secs(2);
 
+/// niri's IPC socket. `NIRI_SOCKET` goes stale in terminals that outlive a
+/// niri restart; then the newest socket for this Wayland display is used.
+pub fn niri_socket() -> Option<PathBuf> {
+    let named = PathBuf::from(env::var_os("NIRI_SOCKET")?);
+    if named.exists() {
+        return Some(named);
+    }
+    let runtime = PathBuf::from(env::var_os("XDG_RUNTIME_DIR")?);
+    let display = env::var("WAYLAND_DISPLAY").ok()?;
+    let prefix = format!("niri.{display}.");
+    std::fs::read_dir(runtime)
+        .ok()?
+        .flatten()
+        .filter(|e| {
+            let name = e.file_name();
+            let name = name.to_string_lossy();
+            name.starts_with(&prefix) && name.ends_with(".sock")
+        })
+        .max_by_key(|e| e.metadata().and_then(|m| m.modified()).ok())
+        .map(|e| e.path())
+}
+
+/// Names the running compositor instance, so state such as the lock file
+/// is not shared with a leftover process from an earlier session.
+pub fn instance_id() -> String {
+    if let Some(name) = niri_socket().as_deref().and_then(Path::file_stem) {
+        return name.to_string_lossy().into_owned();
+    }
+    env::var("HYPRLAND_INSTANCE_SIGNATURE").unwrap_or_default()
+}
+
 /// Starts the IPC listener for whichever supported compositor is running.
 pub fn start(tx: Sender<Event>) {
-    if let Some(socket) = env::var_os("NIRI_SOCKET") {
+    if env::var_os("NIRI_SOCKET").is_some() {
         crate::util::spawn("risland-niri", move || {
-            run(&tx, "niri", || niri_session(Path::new(&socket), &tx));
+            run(&tx, "niri", || match niri_socket() {
+                Some(socket) => niri_session(&socket, &tx),
+                None => Err(std::io::Error::other("no niri socket found")),
+            });
         });
     } else if let Ok(signature) = env::var("HYPRLAND_INSTANCE_SIGNATURE") {
         crate::util::spawn("risland-hyprland", move || {

@@ -96,7 +96,10 @@ fn acquire_lock() -> Result<File, String> {
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
     let display = std::env::var("WAYLAND_DISPLAY").unwrap_or_default();
-    let path = dir.join(format!("risland-{display}.lock"));
+    // Keyed to the compositor instance too: display names are reused, and a
+    // process left over from an earlier session must not block this one.
+    let instance = compositor::instance_id();
+    let path = dir.join(format!("risland-{display}-{instance}.lock"));
     let file = File::create(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     match file.try_lock() {
         Ok(()) => Ok(file),
