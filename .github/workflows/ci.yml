@@ -57,9 +57,6 @@ jobs:
       - name: Run tests
         run: cargo test
 
-      - name: Run doc tests
-        run: cargo test --doc
-
   fmt:
     name: Format
     runs-on: ubuntu-latest
