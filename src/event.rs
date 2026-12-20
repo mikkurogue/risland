@@ -187,6 +187,12 @@ pub enum Event {
     NotesSeen,
     /// Do Not Disturb was turned on or off on one island; all of them follow.
     Dnd(bool),
+    /// The timer was started, paused, resumed or cleared on one island; all
+    /// of them take the new state and the recent durations.
+    Timer {
+        timer: Option<crate::timer::Timer>,
+        recents: Vec<std::time::Duration>,
+    },
 }
 
 #[cfg(test)]

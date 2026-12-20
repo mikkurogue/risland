@@ -369,6 +369,31 @@ pub fn moon(window: &mut Window, c: Point<Pixels>, s: f32, color: Hsla) {
     }
 }
 
+/// A stopwatch: a ring with a button on top and one hand.
+pub fn timer(window: &mut Window, c: Point<Pixels>, s: f32, color: Hsla) {
+    let (cx, cy) = (f32::from(c.x), f32::from(c.y) + 0.06 * s);
+    let r = 0.34 * s;
+    let width = 0.1 * s;
+    let pi = std::f32::consts::PI;
+    arc(window, (cx, cy), r, (0.0, pi), width, color);
+    arc(window, (cx, cy), r, (pi, 2.0 * pi), width, color);
+    line(window, (cx, cy - r), (cx, cy - r - 0.1 * s), width, color);
+    line(
+        window,
+        (cx - 0.12 * s, cy - r - 0.12 * s),
+        (cx + 0.12 * s, cy - r - 0.12 * s),
+        width,
+        color,
+    );
+    line(
+        window,
+        (cx, cy),
+        (cx + 0.14 * s, cy - 0.14 * s),
+        width,
+        color,
+    );
+}
+
 /// A diagonal cross.
 pub fn close(window: &mut Window, c: Point<Pixels>, s: f32, color: Hsla) {
     let (cx, cy) = (f32::from(c.x), f32::from(c.y));

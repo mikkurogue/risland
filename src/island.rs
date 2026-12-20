@@ -30,6 +30,7 @@ use crate::sources::notifications::{CloseReason, Notifications};
 use crate::sources::tray::{Command as TrayCommand, Tray};
 use crate::sources::{art, power};
 use crate::spring::Spring;
+use crate::timer::{self, Timer};
 
 // ------------------------------------------------------------ geometry
 
@@ -68,6 +69,19 @@ const TOAST_W: f32 = 400.0;
 const TOAST_H: f32 = 72.0;
 const TOAST_ACTIONS_H: f32 = 40.0;
 const TOAST_R: f32 = 30.0;
+
+/// The timer menu: two wheels of three rows, a start button, the recents.
+const PICKER_ROW_H: f32 = 34.0;
+const PICKER_H: f32 = 3.0 * PICKER_ROW_H;
+const TIMER_BUTTON_H: f32 = 40.0;
+const TIMER_GAP: f32 = 10.0;
+const RECENTS_HEADER_H: f32 = 24.0;
+const RECENT_ROW_H: f32 = 34.0;
+/// The running timer in the menu: the time left above two buttons.
+const TIMER_CLOCK_H: f32 = 84.0;
+/// The alert when the timer runs out.
+const TIMER_DONE_W: f32 = 340.0;
+const TIMER_DONE_H: f32 = 64.0;
 
 /// Room around the island for its drop shadow.
 const SHADOW_PAD: f32 = 28.0;
@@ -114,6 +128,7 @@ fn tint(c: [f32; 3], a: f32) -> Hsla {
 
 const GREEN: [f32; 3] = [0.2, 0.84, 0.29];
 const RED: [f32; 3] = [1.0, 0.27, 0.23];
+const ORANGE: [f32; 3] = [1.0, 0.62, 0.04];
 /// Do Not Disturb.
 const INDIGO: [f32; 3] = [0.37, 0.36, 0.9];
 
@@ -144,6 +159,8 @@ enum View {
     Panel,
     /// A list of choices: the power menu or a tray item's menu.
     Menu,
+    /// The timer ran out.
+    TimerDone,
 }
 
 /// The island's rectangle in window coordinates.
@@ -272,6 +289,8 @@ enum Menu {
         /// Indices of the submenus opened, outermost first.
         path: Vec<usize>,
     },
+    /// Setting, or watching, the timer.
+    Timer,
 }
 
 /// Widths of the compact island's parts, measured each frame.
@@ -283,6 +302,7 @@ struct Compact {
     rex: f32,
     bell: f32,
     bars: f32,
+    timer: f32,
 }
 
 impl Compact {
@@ -296,7 +316,7 @@ impl Compact {
     }
 
     fn right(&self) -> f32 {
-        Self::group(&[self.bars, self.rex, self.bell])
+        Self::group(&[self.timer, self.bars, self.rex, self.bell])
     }
 
     /// Both sides are as wide as the wider one, so the clock stays centred.
@@ -374,6 +394,17 @@ pub struct Island {
     dnd: bool,
     toast: Option<u32>,
     toast_serial: u64,
+
+    timer: Option<Timer>,
+    /// Durations started most recently, newest first.
+    timer_recents: Vec<Duration>,
+    /// Hours and minutes on the timer menu's wheels.
+    picker: [u32; 2],
+    picker_acc: f32,
+    /// Bumped on every timer change, so stale ticks stop.
+    timer_serial: u64,
+    /// The current timer has run out and been announced.
+    timer_rang: bool,
 }
 
 /// Everything the island needs from `main`.
@@ -433,6 +464,16 @@ impl Island {
         })
         .detach();
 
+        let timer_recents = if cfg.timer {
+            timer::load_recents()
+        } else {
+            Vec::new()
+        };
+        let picker = timer_recents.first().map_or([0, 5], |d| {
+            let mins = (d.as_secs() / 60) as u32;
+            [(mins / 60).min(23), mins % 60]
+        });
+
         let shape = |v: f32| Spring::new(f64::from(v), SHAPE_RESPONSE, SHAPE_DAMPING, 0.05);
         let hidden = cfg.idle == IdleStyle::Hidden;
         let h = cfg.height;
@@ -482,6 +523,12 @@ impl Island {
             dnd: cfg.dnd,
             toast: None,
             toast_serial: 0,
+            timer: None,
+            timer_recents,
+            picker,
+            picker_acc: 0.0,
+            timer_serial: 0,
+            timer_rang: false,
             cfg,
         }
     }
@@ -490,7 +537,12 @@ impl Island {
         match self.shown {
             View::Info => self.cfg.idle == IdleStyle::Info,
             View::Panel => true,
-            View::Volume | View::Brightness | View::Label | View::Toast | View::Menu => false,
+            View::Volume
+            | View::Brightness
+            | View::Label
+            | View::Toast
+            | View::Menu
+            | View::TimerDone => false,
         }
     }
 
@@ -577,6 +629,13 @@ impl Island {
             Event::NotificationClosed(id) => self.drop_note(id),
             Event::NotesSeen => self.unread = 0,
             Event::Dnd(on) => self.dnd = on,
+            Event::Timer { timer, recents } => {
+                self.timer = timer;
+                self.timer_recents = recents;
+                self.timer_serial += 1;
+                self.timer_rang = false;
+                self.schedule_timer_tick(cx);
+            }
             Event::Volume { .. }
             | Event::Brightness { .. }
             | Event::Workspace { .. }
@@ -714,6 +773,132 @@ impl Island {
         let _ = self.tx.try_send(Event::Dnd(self.dnd));
     }
 
+    // -------------------------------------------------------------- timer
+
+    /// Sends a new timer state to every island, this one included.
+    fn send_timer(&self, timer: Option<Timer>, recents: Vec<Duration>) {
+        let _ = self.tx.try_send(Event::Timer { timer, recents });
+    }
+
+    fn start_timer(&mut self, total: Duration) {
+        if total.is_zero() {
+            return;
+        }
+        let mut recents = self.timer_recents.clone();
+        timer::remember(&mut recents, total);
+        timer::save_recents(&recents);
+        self.send_timer(Some(Timer::start(total, Instant::now())), recents);
+    }
+
+    fn start_picked_timer(&mut self) {
+        let [h, m] = self.picker;
+        self.start_timer(Duration::from_secs(u64::from(h * 3600 + m * 60)));
+    }
+
+    fn toggle_timer_pause(&mut self) {
+        let Some(t) = self.timer else { return };
+        let now = Instant::now();
+        if t.done(now) {
+            return;
+        }
+        let t = if t.paused() {
+            t.resume(now)
+        } else {
+            t.pause(now)
+        };
+        self.send_timer(Some(t), self.timer_recents.clone());
+    }
+
+    /// Cancels the timer, or silences it once it has run out.
+    fn stop_timer(&mut self) {
+        self.send_timer(None, self.timer_recents.clone());
+    }
+
+    fn timer_ringing(&self) -> bool {
+        self.timer.is_some_and(|t| t.done(Instant::now()))
+    }
+
+    /// Repaints as each second of the countdown passes, and announces the
+    /// end once.
+    fn schedule_timer_tick(&mut self, cx: &mut Context<Self>) {
+        let Some(t) = self.timer else { return };
+        let now = Instant::now();
+        if t.done(now) {
+            if !self.timer_rang {
+                self.timer_rang = true;
+                if self.primary && self.cfg.timer_sound {
+                    timer::play_sound();
+                }
+                if self.expanded && !matches!(self.menu, Some(Menu::Timer)) {
+                    self.set_expanded(false, cx);
+                }
+            }
+            return;
+        }
+        if t.paused() {
+            return;
+        }
+        // Wake just after the displayed second changes.
+        let left = t.left(now);
+        let frac = Duration::from_nanos(u64::from(left.subsec_nanos()));
+        let delay = if frac.is_zero() {
+            Duration::from_secs(1)
+        } else {
+            frac
+        } + Duration::from_millis(5);
+        let serial = self.timer_serial;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(delay).await;
+            let _ = this.update(cx, |me, cx| {
+                if me.timer_serial == serial {
+                    me.schedule_timer_tick(cx);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Turns wheel `col` (0 hours, 1 minutes) by `steps`, wrapping around.
+    fn turn_picker(&mut self, col: usize, steps: i32) {
+        let len = if col == 0 { 24 } else { 60 };
+        let v = i64::from(self.picker[col]) + i64::from(steps);
+        self.picker[col] = v.rem_euclid(len) as u32;
+    }
+
+    fn on_picker_scroll(&mut self, col: usize, event: &ScrollEvent) {
+        let lines = match event.delta {
+            ScrollDelta::Lines(delta) => delta.y,
+            ScrollDelta::Pixels(delta) => f32::from(delta.y) / PICKER_ROW_H,
+        };
+        self.picker_acc += lines;
+        let steps = self.picker_acc.trunc();
+        if steps != 0.0 {
+            self.picker_acc -= steps;
+            // Scrolling down shows the next value, like dragging a wheel up.
+            self.turn_picker(col, -(steps as i32));
+        }
+    }
+
+    /// Height of the timer menu below its title.
+    fn timer_menu_h(&self) -> f32 {
+        if self.timer.is_some() {
+            return TIMER_CLOCK_H + TIMER_GAP + TIMER_BUTTON_H;
+        }
+        let mut h = PICKER_H + TIMER_GAP + TIMER_BUTTON_H;
+        if !self.timer_recents.is_empty() {
+            h += TIMER_GAP + RECENTS_HEADER_H + self.timer_recents.len() as f32 * RECENT_ROW_H;
+        }
+        h
+    }
+
+    /// The time left, rounded up to whole seconds, as `m:ss` or `h:mm:ss`.
+    fn timer_text(&self) -> Option<String> {
+        let left = self.timer?.left(Instant::now());
+        let secs = left.as_secs() + u64::from(left.subsec_nanos() > 0);
+        Some(format_time(secs as i64 * 1_000_000))
+    }
+
     fn clear_notes(&mut self) {
         let ids: Vec<u32> = self.notes.iter().map(|n| n.note.id).collect();
         for id in ids {
@@ -836,6 +1021,11 @@ impl Island {
 
     /// A click that no part of the island handled itself.
     fn on_click(&mut self, button: MouseButton, cx: &mut Context<Self>) {
+        if !self.expanded && self.timer_ringing() {
+            self.stop_timer();
+            cx.notify();
+            return;
+        }
         match button {
             MouseButton::Left if !self.expanded => self.set_expanded(true, cx),
             MouseButton::Left if self.menu.is_none() => self.set_expanded(false, cx),
@@ -924,7 +1114,7 @@ impl Island {
                 path.pop();
             }
             Some(Menu::Power { armed, .. }) if armed.is_some() => *armed = None,
-            _ => self.menu = None,
+            Some(Menu::Power { .. } | Menu::Tray { .. } | Menu::Timer) | None => self.menu = None,
         }
     }
 
@@ -962,13 +1152,17 @@ impl Island {
                     path.push(index);
                 }
             }
-            None => {}
+            Some(Menu::Timer) | None => {}
         }
     }
 
     // --------------------------------------------------------- animation
 
     fn target_view(&self) -> View {
+        let timer_menu = matches!(self.menu, Some(Menu::Timer));
+        if self.timer_ringing() && !(self.expanded && timer_menu) {
+            return View::TimerDone;
+        }
         if self.expanded {
             return if self.menu.is_some() {
                 View::Menu
@@ -1014,6 +1208,7 @@ impl Island {
                 .iter()
                 .map(|e| if e.separator { MENU_SEP_H } else { MENU_ROW_H })
                 .sum(),
+            Some(Menu::Timer) => return self.timer_menu_h(),
             None => 0.0,
         };
         rows.min(MENU_MAX_LIST_H)
@@ -1058,6 +1253,7 @@ impl Island {
                 PANEL_R,
             ),
             View::Menu => (MENU_W, MENU_TITLE_H + self.menu_list_h() + MENU_PAD, MENU_R),
+            View::TimerDone => (TIMER_DONE_W, TIMER_DONE_H, TIMER_DONE_H / 2.0),
         }
     }
 
@@ -1120,6 +1316,13 @@ impl Island {
             } else {
                 0.0
             },
+            timer: self.timer_text().map_or(0.0, |t| {
+                let zeros: String = t
+                    .chars()
+                    .map(|c| if c.is_ascii_digit() { '0' } else { c })
+                    .collect();
+                icon_and_text(13.0, 4.0, &zeros)
+            }),
         }
     }
 

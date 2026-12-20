@@ -74,6 +74,10 @@ pub struct Config {
     /// Start with Do Not Disturb on: notifications go to the history without
     /// a popup, except critical ones. The panel has a button to toggle it.
     pub dnd: bool,
+    /// A countdown timer, set from the expanded panel.
+    pub timer: bool,
+    /// Play a sound when the timer runs out.
+    pub timer_sound: bool,
     pub power: crate::sources::power::PowerConfig,
     /// Height of the compact island / bar in pixels.
     pub height: f32,
@@ -104,6 +108,8 @@ impl Default for Config {
             notifications: true,
             notification_history: 20,
             dnd: false,
+            timer: true,
+            timer_sound: true,
             power: crate::sources::power::PowerConfig::default(),
             height: 36.0,
         }
@@ -200,6 +206,8 @@ mod tests {
             notifications = false
             notification_history = 5
             dnd = true
+            timer = false
+            timer_sound = false
 
             [power]
             actions = [
@@ -220,6 +228,7 @@ mod tests {
         assert_eq!(cfg.idle, IdleStyle::Hidden, "idle");
         assert_eq!(cfg.low_battery_levels, vec![15], "low battery levels");
         assert!(cfg.dnd, "dnd");
+        assert!(!cfg.timer && !cfg.timer_sound, "timer");
     }
 
     #[test]

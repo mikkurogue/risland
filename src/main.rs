@@ -7,6 +7,7 @@ mod icons;
 mod island;
 mod sources;
 mod spring;
+mod timer;
 mod util;
 
 use std::fs::{File, TryLockError};

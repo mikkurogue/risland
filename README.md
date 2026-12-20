@@ -65,6 +65,21 @@ For swaync or mako, use `swaync` or `mako` as the service name instead of
 (`spawn-at-startup "dunst"`, `exec-once = dunst`), remove that line too.
 Otherwise it comes back at your next login.
 
+### Timer
+
+The timer button in the panel's footer opens the timer. Scroll the hour and
+minute wheels, or click the value above or below, then press Start. The five
+durations used most recently are listed underneath; click one to start it
+again. They are kept in `$XDG_STATE_HOME/risland/timers`.
+
+While it runs, the time left shows in the compact island and on the footer
+button, where you can pause or cancel it. When it runs out the island turns
+into an alert with Repeat and Stop, even during Do Not Disturb; clicking the
+alert anywhere else stops it too. The sound is the freedesktop
+`alarm-clock-elapsed`, played with `canberra-gtk-play`, or with `pw-play` or
+`paplay` when the sound theme is installed. Without any of them the timer is
+silent.
+
 ### Rex
 
 Shown only when the `rex` CLI is in `PATH`: a green dot with the number of
@@ -124,6 +139,8 @@ tray = true
 notifications = true          # act as the notification daemon
 notification_history = 20
 dnd = false                   # start with Do Not Disturb on
+timer = true                  # countdown timer in the panel
+timer_sound = true            # play a sound when it runs out
 
 [power]                       # see "Power menu" below
 # command = "~/.config/risland/power.sh"
