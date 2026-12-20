@@ -29,7 +29,7 @@ use crate::sources::audio::Backend as AudioBackend;
 use crate::sources::mpris::{Command, Mpris};
 use crate::sources::notifications::{CloseReason, Notifications};
 use crate::sources::tray::{Command as TrayCommand, Tray};
-use crate::sources::{art, power};
+use crate::sources::{Handles, art, power};
 use crate::spring::Spring;
 use crate::timer::{self, Timer};
 
@@ -436,11 +436,8 @@ pub struct Setup {
     pub font: SharedString,
     pub events: Receiver<Event>,
     pub tx: Sender<Event>,
-    pub mpris: Option<Mpris>,
+    pub handles: Handles,
     pub audio: Option<AudioBackend>,
-    pub tray: Option<Tray>,
-    pub notifier: Option<Notifications>,
-    pub rex_installed: bool,
     pub output: Option<String>,
     pub primary: bool,
 }
@@ -452,11 +449,14 @@ impl Island {
             font,
             events,
             tx,
-            mpris,
+            handles:
+                Handles {
+                    mpris,
+                    tray,
+                    notifier,
+                    rex_installed,
+                },
             audio,
-            tray,
-            notifier,
-            rex_installed,
             output,
             primary,
         } = setup;
@@ -586,13 +586,15 @@ impl Island {
             Event::Brightness { percent } if self.cfg.brightness => {
                 self.show_hud(Hud::Brightness(percent), cx);
             }
+            // Kept even while hidden, so turning the feature back on shows
+            // it at once: the sources only report changes.
             Event::Workspace {
                 output,
                 name,
                 announce,
-            } if self.cfg.workspaces && output == self.output => {
+            } if output == self.output => {
                 self.workspace = Some(name.clone());
-                if announce {
+                if announce && self.cfg.workspaces {
                     self.show_hud(Hud::Workspace(name), cx);
                 }
             }
@@ -600,9 +602,9 @@ impl Island {
                 name,
                 short,
                 announce,
-            } if self.cfg.keyboard_layout => {
+            } => {
                 self.layout = Some((name.clone(), short));
-                if announce {
+                if announce && self.cfg.keyboard_layout {
                     self.show_hud(Hud::Layout(name), cx);
                 }
             }
@@ -622,7 +624,7 @@ impl Island {
                     _ => {}
                 }
             }
-            Event::Rex(status) if self.cfg.rex => self.rex = Some(status),
+            Event::Rex(status) => self.rex = Some(status),
             Event::Tray(items) => self.set_tray(items),
             Event::TrayMenu {
                 key,
@@ -653,8 +655,8 @@ impl Island {
             Event::NotificationClosed(id) => self.drop_note(id),
             Event::NotesSeen => self.unread = 0,
             Event::Dnd(on) => self.dnd = on,
-            Event::Privacy(privacy) if self.cfg.privacy => self.privacy = privacy,
-            Event::Config { cfg, font } => self.apply_config(*cfg, font, cx),
+            Event::Privacy(privacy) => self.privacy = privacy,
+            Event::Config { cfg, font, handles } => self.apply_config(*cfg, font, handles, cx),
             Event::ConfigError(e) => {
                 // The first line names the problem; the rest quotes the file.
                 let line = e.lines().next().unwrap_or_default().to_owned();
@@ -684,10 +686,7 @@ impl Island {
             Event::Volume { .. }
             | Event::Brightness { .. }
             | Event::Workspace { .. }
-            | Event::KeyboardLayout { .. }
-            | Event::Bluetooth { .. }
-            | Event::Rex(_)
-            | Event::Privacy(_) => {}
+            | Event::Bluetooth { .. } => {}
         }
         cx.notify();
     }
@@ -779,27 +778,34 @@ impl Island {
         self.unread = self.unread.min(self.notes.len());
     }
 
-    /// Takes a reloaded config, and clears whatever it turned off.
-    fn apply_config(&mut self, cfg: Config, font: String, cx: &mut Context<Self>) {
+    /// Takes a reloaded config and the sources running under it. Features
+    /// turned off are hidden when drawn; this clears what must not linger.
+    fn apply_config(
+        &mut self,
+        cfg: Config,
+        font: String,
+        handles: Handles,
+        cx: &mut Context<Self>,
+    ) {
         let old = std::mem::replace(&mut self.cfg, cfg);
         self.font = font.into();
+        self.mpris = handles.mpris;
+        self.tray = handles.tray;
+        self.rex_installed = handles.rex_installed;
+        if self.notifier.is_some() && handles.notifier.is_none() {
+            // No longer the daemon: these belong to whichever one takes over.
+            for note in std::mem::take(&mut self.notes) {
+                self.retire(note.icon);
+            }
+            self.unread = 0;
+            self.toast = None;
+        }
+        self.notifier = handles.notifier;
         if self.cfg.dnd != old.dnd {
             self.dnd = self.cfg.dnd;
         }
         if !self.cfg.media {
             self.set_media(None);
-        }
-        if !self.cfg.workspaces {
-            self.workspace = None;
-        }
-        if !self.cfg.keyboard_layout {
-            self.layout = None;
-        }
-        if !self.cfg.rex {
-            self.rex = None;
-        }
-        if !self.cfg.privacy {
-            self.privacy = Privacy::default();
         }
         if !self.cfg.timer {
             self.timer = None;
@@ -1283,7 +1289,28 @@ impl Island {
     }
 
     fn panel_privacy_h(&self) -> f32 {
-        if self.privacy.any() { PRIVACY_H } else { 0.0 }
+        if self.privacy_shown() { PRIVACY_H } else { 0.0 }
+    }
+
+    fn privacy_shown(&self) -> bool {
+        self.cfg.privacy && self.privacy.any()
+    }
+
+    /// The workspace name, while workspaces are shown.
+    fn shown_workspace(&self) -> Option<&str> {
+        self.workspace.as_deref().filter(|_| self.cfg.workspaces)
+    }
+
+    /// The layout's long and short name, while the layout is shown.
+    fn shown_layout(&self) -> Option<&(String, String)> {
+        self.layout.as_ref().filter(|_| self.cfg.keyboard_layout)
+    }
+
+    /// The Rex status, while Rex is shown: `Some(None)` while it is down.
+    fn shown_rex(&self) -> Option<&Option<RexStatus>> {
+        self.rex
+            .as_ref()
+            .filter(|_| self.cfg.rex && self.rex_installed)
     }
 
     fn panel_notes_h(&self) -> f32 {
@@ -1387,15 +1414,14 @@ impl Island {
             .collect();
         Compact {
             workspace: self
-                .workspace
-                .as_deref()
+                .shown_workspace()
                 .map_or(0.0, |ws| icon_and_text(13.0, 5.0, ws)),
-            layout: self.layout.as_ref().map_or(0.0, |(_, short)| {
+            layout: self.shown_layout().map_or(0.0, |(_, short)| {
                 self.text_width(window, short, 11.0, FontWeight::BOLD) + 12.0
             }),
             clock: self.text_width(window, &clock, 13.0, FontWeight::SEMIBOLD),
             bars: if self.media.is_some() { 18.0 } else { 0.0 },
-            rex: match &self.rex {
+            rex: match self.shown_rex() {
                 Some(Some(status)) if !status.clients.is_empty() => {
                     icon_and_text(7.0, 4.0, &status.clients.len().to_string())
                 }
@@ -1430,6 +1456,9 @@ impl Island {
     /// The kinds of privacy-sensitive use going on: icon, colour, label
     /// and apps, in the order they are shown.
     fn privacy_kinds(&self) -> Vec<(Glyph, [f32; 3], &'static str, &[String])> {
+        if !self.cfg.privacy {
+            return Vec::new();
+        }
         [
             (icons::mic as Glyph, ORANGE, "Microphone", &self.privacy.mic),
             (icons::camera, GREEN, "Camera", &self.privacy.camera),
