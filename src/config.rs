@@ -49,6 +49,8 @@ pub struct Config {
     pub reserve_space: Option<bool>,
     pub idle: IdleStyle,
     pub clock_24h: bool,
+    /// strftime format of the date in the expanded panel.
+    pub date_format: String,
     /// Font family. Unset uses fontconfig's `sans-serif`.
     pub font: Option<String>,
     /// How long a transient activity (volume, workspace, ...) stays up.
@@ -84,6 +86,7 @@ impl Default for Config {
             reserve_space: None,
             idle: IdleStyle::Info,
             clock_24h: true,
+            date_format: "%A, %-d %B".into(),
             font: None,
             hud_timeout_ms: 1800,
             media: true,
@@ -148,6 +151,9 @@ impl Config {
                     .into(),
             );
         }
+        let sample: jiff::Zoned = jiff::Timestamp::UNIX_EPOCH.to_zoned(jiff::tz::TimeZone::UTC);
+        jiff::fmt::strtime::format(&cfg.date_format, &sample)
+            .map_err(|e| format!("date_format {:?}: {e}", cfg.date_format))?;
         Ok(cfg)
     }
 }
@@ -236,6 +242,18 @@ mod tests {
             "list"
         );
         assert!(Config::parse("output = 3").is_err(), "a number is rejected");
+    }
+
+    #[test]
+    fn validates_date_format() {
+        assert!(
+            Config::parse(r#"date_format = "%d/%m/%Y""#).is_ok(),
+            "valid format"
+        );
+        assert!(
+            Config::parse(r#"date_format = "%""#).is_err(),
+            "dangling %"
+        );
     }
 
     #[test]

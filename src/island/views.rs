@@ -11,9 +11,9 @@ use gpui::{
 use super::{
     BAR_COUNT, COMPACT_GAP, COMPACT_ITEM_GAP, COMPACT_PAD, FOOTER_H, GREEN, Hud, IconImage, Island,
     MENU_MAX_LIST_H, MENU_PAD, MENU_ROW_H, MENU_SEP_H, MENU_TITLE_H, MediaAction, MediaLayout,
-    Menu, NOTE_GAP, NOTE_H, NOTES_BOTTOM, NOTES_HEADER_H, Note, PANEL_CLOCK_H, PANEL_MEDIA_H,
-    PANEL_NOTES, PANEL_W, RED, TOAST_ACTIONS_H, TOAST_H, View, format_time, hud_texts, menu_level,
-    tint, white,
+    Menu, NOTE_GAP, NOTE_H, NOTES_BOTTOM, NOTES_HEADER_H, Note, PANEL_CLOCK_H, PANEL_HEADER_H,
+    PANEL_MEDIA_H, PANEL_NOTES, PANEL_W, RED, TOAST_ACTIONS_H, TOAST_H, View, format_time,
+    hud_texts, menu_level, tint, white,
 };
 use crate::config::IdleStyle;
 use crate::icons;
@@ -496,12 +496,12 @@ impl Island {
     // -------------------------------------------------------------- panel
 
     fn panel_view(&self, cx: &Context<Self>) -> AnyElement {
-        let top = if self.media.is_some() {
-            self.media_block(cx)
+        let mut root = div().size_full().flex().flex_col();
+        root = if self.media.is_some() {
+            root.child(self.header_block()).child(self.media_block(cx))
         } else {
-            self.clock_block()
+            root.child(self.clock_block())
         };
-        let mut root = div().size_full().flex().flex_col().child(top);
         if !self.notes.is_empty() {
             root = root.child(self.notes_block(cx));
         }
@@ -614,8 +614,31 @@ impl Island {
         root.into_any_element()
     }
 
+    /// The time, date and battery in one row, above the media player.
+    fn header_block(&self) -> AnyElement {
+        let mut root = div()
+            .w_full()
+            .h(px(PANEL_HEADER_H))
+            .flex_shrink_0()
+            .flex()
+            .items_end()
+            .justify_between()
+            .px(px(28.0))
+            .child(
+                div()
+                    .flex()
+                    .items_baseline()
+                    .gap(px(8.0))
+                    .child(text(self.clock_text(), 15.0, FontWeight::BOLD, white(1.0)))
+                    .child(text(self.date_text(), 13.0, FontWeight::MEDIUM, white(0.6))),
+            );
+        if let Some(row) = self.battery_row(12.0, 22.0) {
+            root = root.child(row);
+        }
+        root.into_any_element()
+    }
+
     fn clock_block(&self) -> AnyElement {
-        let date = jiff::Zoned::now().strftime("%A, %-d %B").to_string();
         let mut root = div()
             .w_full()
             .h(px(PANEL_CLOCK_H))
@@ -628,43 +651,50 @@ impl Island {
                 white(1.0),
             )))
             .child(div().absolute().left(px(28.0)).top(px(68.0)).child(text(
-                date,
+                self.date_text(),
                 13.0,
                 FontWeight::MEDIUM,
                 white(0.6),
             )));
-        if let Some((percent, charging)) = self.battery {
-            let fill = if charging {
-                tint(GREEN, 1.0)
-            } else if percent <= 20 {
-                tint(RED, 1.0)
-            } else {
-                white(1.0)
-            };
-            let level = f32::from(percent) / 100.0;
-            let icon = canvas(
-                |_, _, _| {},
-                move |bounds, (), window, _| {
-                    icons::battery(window, bounds.center(), 26.0, level, white(0.5), fill);
-                },
-            )
-            .w(px(30.0))
-            .h(px(20.0));
-            let mut row = div().flex().items_center().gap(px(6.0));
-            if charging {
-                row = row.child(glyph(14.0, 14.0, icons::bolt, tint(GREEN, 1.0)));
-            }
-            row = row
-                .child(text(
-                    format!("{percent}%"),
-                    14.0,
-                    FontWeight::SEMIBOLD,
-                    white(1.0),
-                ))
-                .child(icon);
+        if let Some(row) = self.battery_row(14.0, 26.0) {
             root = root.child(div().absolute().right(px(24.0)).top(px(32.0)).child(row));
         }
         root.into_any_element()
+    }
+
+    /// Battery percentage and icon, with a bolt while charging. `text_size`
+    /// sizes the label and bolt, `icon_size` the battery glyph.
+    fn battery_row(&self, text_size: f32, icon_size: f32) -> Option<Div> {
+        let (percent, charging) = self.battery?;
+        let fill = if charging {
+            tint(GREEN, 1.0)
+        } else if percent <= 20 {
+            tint(RED, 1.0)
+        } else {
+            white(1.0)
+        };
+        let level = f32::from(percent) / 100.0;
+        let icon = canvas(
+            |_, _, _| {},
+            move |bounds, (), window, _| {
+                icons::battery(window, bounds.center(), icon_size, level, white(0.5), fill);
+            },
+        )
+        .w(px(icon_size + 4.0))
+        .h(px(icon_size * 0.77));
+        let mut row = div().flex().items_center().gap(px(6.0));
+        if charging {
+            row = row.child(glyph(text_size, text_size, icons::bolt, tint(GREEN, 1.0)));
+        }
+        Some(
+            row.child(text(
+                format!("{percent}%"),
+                text_size,
+                FontWeight::SEMIBOLD,
+                white(1.0),
+            ))
+            .child(icon),
+        )
     }
 
     fn notes_block(&self, cx: &Context<Self>) -> AnyElement {

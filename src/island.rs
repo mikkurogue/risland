@@ -47,6 +47,8 @@ const PANEL_W: f32 = 420.0;
 const PANEL_R: f32 = 36.0;
 const PANEL_MEDIA_H: f32 = 176.0;
 const PANEL_CLOCK_H: f32 = 104.0;
+/// The time, date and battery row above the media player.
+const PANEL_HEADER_H: f32 = 30.0;
 const NOTES_HEADER_H: f32 = 30.0;
 const NOTE_H: f32 = 58.0;
 const NOTE_GAP: f32 = 6.0;
@@ -70,7 +72,8 @@ const TOAST_R: f32 = 30.0;
 /// Room around the island for its drop shadow.
 const SHADOW_PAD: f32 = 28.0;
 const MAX_W: f32 = PANEL_W;
-const MAX_H: f32 = PANEL_MEDIA_H
+const MAX_H: f32 = PANEL_HEADER_H
+    + PANEL_MEDIA_H
     + NOTES_HEADER_H
     + PANEL_NOTES as f32 * (NOTE_H + NOTE_GAP)
     + NOTES_BOTTOM
@@ -974,10 +977,10 @@ impl Island {
         self.notes.iter().find(|n| n.note.id == id)
     }
 
-    /// Height of the panel's top block: media, or the clock.
+    /// Height of the panel's top block: header and media, or the clock.
     fn panel_top_h(&self) -> f32 {
         if self.media.is_some() {
-            PANEL_MEDIA_H
+            PANEL_HEADER_H + PANEL_MEDIA_H
         } else {
             PANEL_CLOCK_H
         }
@@ -1246,6 +1249,11 @@ impl Island {
             "%-I:%M"
         };
         jiff::Zoned::now().strftime(fmt).to_string()
+    }
+
+    /// Today's date in `date_format`, which `Config::parse` has checked.
+    fn date_text(&self) -> String {
+        jiff::fmt::strtime::format(&self.cfg.date_format, &jiff::Zoned::now()).unwrap_or_default()
     }
 
     /// The content-local position of a window position.

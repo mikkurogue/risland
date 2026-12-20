@@ -19,8 +19,8 @@ short-lived activities:
 - notifications: risland is a notification daemon (org.freedesktop.Notifications)
 
 Click the island to expand it into a panel. The panel shows a media player
-(seek bar, previous, play/pause, next) or, with no player, a large clock with
-the date and battery. Below that come recent notifications, the system tray,
+(seek bar, previous, play/pause, next) under a row with the time, date and
+battery or, with no player, a large clock with the date and battery. Below that come recent notifications, the system tray,
 the Rex status and a [power menu](#power-menu). Middle-click toggles
 play/pause; scrolling over the island changes the volume. Clicks next to the
 island go through to the windows below.
@@ -104,6 +104,7 @@ ignore_exclusive_zones = false # true: sit over bars instead of below them
 reserve_space = true          # false: float over windows instead
 idle = "info"                 # info (clock + media) | pill (empty) | hidden
 clock_24h = true
+date_format = "%A, %-d %B"    # strftime, for the date in the panel
 # font = "Inter"              # unset uses fontconfig's sans-serif
 hud_timeout_ms = 1800
 media = true
