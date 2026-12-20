@@ -8,70 +8,115 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
+  # System libraries gpui needs to build on Linux. Changing this list
+  # changes the apt cache key, so the cache rebuilds on its own.
+  APT_PACKAGES: >-
+    pkg-config libfontconfig-dev libfreetype-dev
+    libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-xcb-dev
+    libvulkan-dev libasound2-dev libssl-dev libzstd-dev
+  # Bump to force a fresh apt cache.
+  APT_CACHE_VERSION: "1"
 
 jobs:
+  deps:
+    name: System dependencies
+    runs-on: ubuntu-latest
+    steps:
+      # Installs the packages once and saves them to the Actions cache;
+      # the jobs below only restore them.
+      - name: Install and cache apt packages
+        uses: awalsh128/cache-apt-pkgs-action@v2.1.0
+        with:
+          packages: ${{ env.APT_PACKAGES }}
+          version: ${{ env.APT_CACHE_VERSION }}
+
   test:
     name: Test
+    needs: deps
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      
+
+      - name: Restore apt packages
+        uses: awalsh128/cache-apt-pkgs-action@v2.1.0
+        with:
+          packages: ${{ env.APT_PACKAGES }}
+          version: ${{ env.APT_CACHE_VERSION }}
+
       - name: Install Rust
         uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
           toolchain: stable
-      
+          cache: true # caches ~/.cargo and target/ via Swatinem/rust-cache
+
       - name: Configure Git
         run: |
           git config --global user.email "ci@example.com"
           git config --global user.name "CI Bot"
-      
+
       - name: Run tests
         run: cargo test
-      
+
       - name: Run doc tests
-        run: cargo test --doc 
+        run: cargo test --doc
 
   fmt:
     name: Format
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      
+
       - name: Install Rust
         uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
           toolchain: stable
           components: rustfmt
-      
+          cache: false # fmt compiles nothing
+
       - name: Check formatting
         run: cargo fmt --all -- --check
 
   clippy:
     name: Clippy
+    needs: deps
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      
+
+      - name: Restore apt packages
+        uses: awalsh128/cache-apt-pkgs-action@v2.1.0
+        with:
+          packages: ${{ env.APT_PACKAGES }}
+          version: ${{ env.APT_CACHE_VERSION }}
+
       - name: Install Rust
         uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
           toolchain: stable
           components: clippy
-      
+          cache: true
+
       - name: Run clippy
         run: cargo clippy --all-targets
 
   build:
     name: Build
+    needs: deps
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      
+
+      - name: Restore apt packages
+        uses: awalsh128/cache-apt-pkgs-action@v2.1.0
+        with:
+          packages: ${{ env.APT_PACKAGES }}
+          version: ${{ env.APT_CACHE_VERSION }}
+
       - name: Install Rust
         uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
           toolchain: stable
-      
+          cache: true
+
       - name: Build
         run: cargo build --release --verbose
