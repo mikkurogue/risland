@@ -7,6 +7,7 @@
 
 pub mod art;
 pub mod audio;
+pub mod audio_sink;
 pub mod bluetooth;
 pub mod compositor;
 pub mod dbus_value;
@@ -53,6 +54,7 @@ impl std::fmt::Debug for Handles {
 struct Started {
     media: bool,
     volume: bool,
+    sink_switching: bool,
     brightness: bool,
     compositor: bool,
     rex: bool,
@@ -105,11 +107,23 @@ impl Sources {
             started.media = true;
             handles.mpris = mpris::start(tx.clone());
         }
-        if cfg.volume && !started.volume {
-            started.volume = true;
+        let volume = cfg.volume && !started.volume;
+        let sinks = cfg.sink_switching && !started.sink_switching;
+        if volume || sinks {
+            started.volume |= volume;
+            started.sink_switching |= sinks;
             match audio::Backend::detect() {
-                Some(backend) => audio::start(backend, tx.clone()),
-                None => eprintln!("risland: neither wpctl nor pactl found, volume disabled"),
+                Some(backend) => {
+                    if volume {
+                        audio::start(backend, tx.clone());
+                    }
+                    if sinks {
+                        audio_sink::start(backend, tx.clone());
+                    }
+                }
+                None => {
+                    eprintln!("risland: neither wpctl nor pactl found, audio features disabled");
+                }
             }
         }
         if cfg.brightness && !started.brightness {

@@ -944,6 +944,23 @@ impl Island {
                     .child(glyph(34.0, 17.0, icons::timer, white(0.7))),
             });
         }
+        if self.cfg.sink_switching {
+            right = right.child(
+                Self::button(cx, "sinks", &[MouseButton::Left], |me, _, _| {
+                    me.menu = Some(Menu::Sinks);
+                })
+                .size(px(34.0))
+                .rounded(px(17.0))
+                .bg(white(0.12))
+                .hover(|s| s.bg(white(0.2)))
+                .child(glyph(
+                    34.0,
+                    17.0,
+                    |w, c, s, col| icons::speaker(w, c, s, 0.5, false, col),
+                    white(0.7),
+                )),
+            );
+        }
         if self.cfg.notifications {
             let (bg, hover, fg) = if self.dnd {
                 (tint(INDIGO, 1.0), tint(INDIGO, 0.85), white(1.0))
@@ -993,6 +1010,11 @@ impl Island {
         let (title, back, icon): (String, bool, Option<Glyph>) = match menu {
             Menu::Power { .. } => ("Power".to_owned(), false, Some(icons::power)),
             Menu::Timer => ("Timer".to_owned(), false, Some(icons::timer)),
+            Menu::Sinks => (
+                "Audio".to_owned(),
+                false,
+                Some(|w, c, s, col| icons::speaker(w, c, s, 0.5, false, col)),
+            ),
             Menu::Tray { title, path, .. } => {
                 let title = if title.is_empty() { "Menu" } else { title };
                 (title.to_owned(), !path.is_empty(), None)
@@ -1141,6 +1163,60 @@ impl Island {
                             white(0.5),
                         ));
                     }
+                    list = list.child(row);
+                }
+            }
+            Menu::Sinks => {
+                if self.sinks.is_empty() {
+                    list = list.child(
+                        div()
+                            .h(px(MENU_ROW_H))
+                            .flex()
+                            .items_center()
+                            .px(px(10.0))
+                            .child(text(
+                                "No audio sinks found",
+                                13.0,
+                                FontWeight::MEDIUM,
+                                white(0.5),
+                            )),
+                    );
+                }
+                for (i, sink) in self.sinks.iter().enumerate() {
+                    let is_default = self.default_sink.as_deref() == Some(sink.name.as_str());
+                    let mut row = Self::button(
+                        cx,
+                        ("sink-row", i),
+                        &[MouseButton::Left],
+                        move |me, _, cx| {
+                            me.menu_pick(i, cx);
+                        },
+                    )
+                    .h(px(MENU_ROW_H))
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.0))
+                    .px(px(10.0))
+                    .rounded(px(10.0))
+                    .when(is_default, |d| d.bg(white(0.12)))
+                    .when(!is_default, |d| d.hover(|s| s.bg(white(0.12))));
+                    row = row.child(if is_default {
+                        glyph(16.0, 13.0, icons::check, tint(GREEN, 1.0))
+                    } else {
+                        div().size(px(16.0)).flex_shrink_0().into_any_element()
+                    });
+                    row = row.child(
+                        text(
+                            sink.description.clone(),
+                            13.0,
+                            FontWeight::MEDIUM,
+                            white(0.95),
+                        )
+                        .flex_1()
+                        .min_w_0()
+                        .truncate(),
+                    );
                     list = list.child(row);
                 }
             }
