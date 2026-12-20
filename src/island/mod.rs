@@ -9,14 +9,16 @@ mod views;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use async_channel::{Receiver, Sender};
 use gpui::prelude::*;
 use gpui::{
-    BoxShadow, Context, FontWeight, Hsla, MouseButton, MouseUpEvent, Pixels, Point, RenderImage,
-    Rgba, ScrollDelta, ScrollEvent, SharedString, TextRun, Window, div, point, px, size,
+    AnyElement, BoxShadow, Context, Div, ElementId, FontWeight, Hsla, ImageSource, MouseButton,
+    MouseUpEvent, Pixels, Point, RenderImage, Rgba, ScrollDelta, ScrollEvent, SharedString,
+    Stateful, TextRun, Window, canvas, div, img, point, px, size,
 };
 
 use crate::config::{Config, IdleStyle};
@@ -1777,6 +1779,71 @@ fn format_time(us: i64) -> String {
         format!("{h}:{m:02}:{s:02}")
     } else {
         format!("{m}:{s:02}")
+    }
+}
+
+// ------------------------------------------------------ drawing helpers
+
+/// A box of `side` pixels with `glyph` painted in its centre.
+fn glyph(side: f32, glyph_size: f32, draw: Glyph, color: Hsla) -> AnyElement {
+    canvas(
+        |_, _, _| {},
+        move |bounds, (), window, _| draw(window, bounds.center(), glyph_size, color),
+    )
+    .size(px(side))
+    .flex_shrink_0()
+    .into_any_element()
+}
+
+fn text(content: impl Into<SharedString>, size: f32, weight: FontWeight, color: Hsla) -> Div {
+    div()
+        .text_size(px(size))
+        .line_height(px(size * 1.3))
+        .font_weight(weight)
+        .text_color(color)
+        .whitespace_nowrap()
+        .child(content.into())
+}
+
+fn icon_element(icon: Option<&IconImage>, side: f32, fallback: Glyph) -> AnyElement {
+    match icon {
+        Some(IconImage::Render(image)) => img(ImageSource::Render(image.clone()))
+            .size(px(side))
+            .flex_shrink_0()
+            .into_any_element(),
+        Some(IconImage::Path(path)) => img(path.clone())
+            .size(px(side))
+            .flex_shrink_0()
+            .into_any_element(),
+        None => glyph(side, side * 0.7, fallback, white(0.7)),
+    }
+}
+
+impl Island {
+    /// An element that handles its own clicks: they do not reach the island.
+    ///
+    /// The `id` must be unique among its siblings: GPUI only tracks hover
+    /// state, and redraws when it changes, for elements with an id.
+    fn button(
+        cx: &Context<Self>,
+        id: impl Into<ElementId>,
+        buttons: &[MouseButton],
+        on_click: impl Fn(&mut Self, MouseButton, &mut Context<Self>) + 'static,
+    ) -> Stateful<Div> {
+        let on_click = Rc::new(on_click);
+        let mut el = div().id(id).cursor_pointer();
+        for &button in buttons {
+            let on_click = Rc::clone(&on_click);
+            el = el.on_mouse_up(
+                button,
+                cx.listener(move |me, _: &MouseUpEvent, _, cx| {
+                    cx.stop_propagation();
+                    on_click(me, button, cx);
+                    cx.notify();
+                }),
+            );
+        }
+        el
     }
 }
 

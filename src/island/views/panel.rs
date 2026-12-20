@@ -1,0 +1,164 @@
+//! The expanded panel: the clock or header, the blocks under it and the
+//! footer.
+
+use gpui::prelude::*;
+use gpui::{AnyElement, Context, Div, FontWeight, canvas, div, px};
+
+use crate::icons;
+use crate::island::{
+    FOOTER_H, GREEN, Island, PANEL_CLOCK_H, PANEL_HEADER_H, RED, glyph, text, tint, white,
+};
+
+impl Island {
+    pub(super) fn panel_view(&self, cx: &Context<Self>) -> AnyElement {
+        let mut root = div().size_full().flex().flex_col();
+        root = if self.media.is_some() {
+            root.child(self.header_block()).child(self.media_block(cx))
+        } else {
+            root.child(self.clock_block())
+        };
+        if self.privacy_shown() {
+            root = root.child(self.privacy_block());
+        }
+        if !self.notes.is_empty() {
+            root = root.child(self.notes_block(cx));
+        }
+        root.child(self.footer(cx)).into_any_element()
+    }
+
+    /// The time, date and battery in one row, above the media player.
+    fn header_block(&self) -> AnyElement {
+        let mut root = div()
+            .w_full()
+            .h(px(PANEL_HEADER_H))
+            .flex_shrink_0()
+            .flex()
+            .items_end()
+            .justify_between()
+            .px(px(28.0))
+            .child(
+                div()
+                    .flex()
+                    .items_baseline()
+                    .gap(px(8.0))
+                    .child(text(self.clock_text(), 15.0, FontWeight::BOLD, white(1.0)))
+                    .child(text(self.date_text(), 13.0, FontWeight::MEDIUM, white(0.6))),
+            );
+        if let Some(row) = self.battery_row(12.0, 22.0) {
+            root = root.child(row);
+        }
+        root.into_any_element()
+    }
+
+    fn clock_block(&self) -> AnyElement {
+        let mut root = div()
+            .w_full()
+            .h(px(PANEL_CLOCK_H))
+            .flex_shrink_0()
+            .relative()
+            .child(div().absolute().left(px(28.0)).top(px(20.0)).child(text(
+                self.clock_text(),
+                34.0,
+                FontWeight::BOLD,
+                white(1.0),
+            )))
+            .child(div().absolute().left(px(28.0)).top(px(68.0)).child(text(
+                self.date_text(),
+                13.0,
+                FontWeight::MEDIUM,
+                white(0.6),
+            )));
+        if let Some(row) = self.battery_row(14.0, 26.0) {
+            root = root.child(div().absolute().right(px(24.0)).top(px(32.0)).child(row));
+        }
+        root.into_any_element()
+    }
+
+    /// Battery percentage and icon, with a bolt while charging. `text_size`
+    /// sizes the label and bolt, `icon_size` the battery glyph.
+    fn battery_row(&self, text_size: f32, icon_size: f32) -> Option<Div> {
+        let (percent, charging) = self.battery?;
+        let fill = if charging {
+            tint(GREEN, 1.0)
+        } else if percent <= 20 {
+            tint(RED, 1.0)
+        } else {
+            white(1.0)
+        };
+        let level = f32::from(percent) / 100.0;
+        let icon = canvas(
+            |_, _, _| {},
+            move |bounds, (), window, _| {
+                icons::battery(window, bounds.center(), icon_size, level, white(0.5), fill);
+            },
+        )
+        .w(px(icon_size + 4.0))
+        .h(px(icon_size * 0.77));
+        let mut row = div().flex().items_center().gap(px(6.0));
+        if charging {
+            row = row.child(glyph(text_size, text_size, icons::bolt, tint(GREEN, 1.0)));
+        }
+        Some(
+            row.child(text(
+                format!("{percent}%"),
+                text_size,
+                FontWeight::SEMIBOLD,
+                white(1.0),
+            ))
+            .child(icon),
+        )
+    }
+
+    /// Tray icons, Rex status and each feature's button.
+    fn footer(&self, cx: &Context<Self>) -> AnyElement {
+        let tray = self.tray_icons(cx);
+
+        let mut right = div().flex().items_center().gap(px(10.0)).flex_shrink_0();
+        if let Some(status) = self.shown_rex() {
+            let (color, detail) = match status {
+                Some(s) => {
+                    let n = s.clients.len();
+                    let plural = if n == 1 { "client" } else { "clients" };
+                    (tint(GREEN, 1.0), format!("{n} {plural}"))
+                }
+                None => (tint(RED, 0.9), "offline".to_owned()),
+            };
+            right = right.child(
+                div()
+                    .h(px(28.0))
+                    .px(px(10.0))
+                    .rounded(px(14.0))
+                    .bg(white(0.08))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.0))
+                    .child(glyph(7.0, 7.0, icons::dot, color))
+                    .child(text("Rex", 12.0, FontWeight::SEMIBOLD, white(0.9)))
+                    .child(text(detail, 12.0, FontWeight::MEDIUM, white(0.55))),
+            );
+        }
+        if self.cfg.timer {
+            right = right.child(self.timer_footer_button(cx));
+        }
+        if self.cfg.sink_switching {
+            right = right.child(Self::sinks_footer_button(cx));
+        }
+        if self.cfg.notifications {
+            right = right.child(self.dnd_button(cx));
+        }
+        right = right.child(Self::power_button(cx));
+
+        div()
+            .h(px(FOOTER_H))
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(10.0))
+            .pl(px(14.0))
+            .pr(px(14.0))
+            .child(tray)
+            .child(right)
+            .into_any_element()
+    }
+}
