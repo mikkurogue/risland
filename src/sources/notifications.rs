@@ -109,7 +109,8 @@ impl Server {
                     .map(IconData::File)
             })
             .or_else(|| crate::icon_theme::lookup(&app_icon, &[]).map(IconData::File))
-            .or_else(|| hint("icon_data").and_then(image_data));
+            .or_else(|| hint("icon_data").and_then(image_data))
+            .map(crate::icon_theme::shrink);
         // 0 asks for "never" and -1 for the server's default; the island
         // decides both, from the config.
         let timeout = u64::try_from(expire_timeout)

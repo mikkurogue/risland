@@ -128,6 +128,9 @@ const EXPANDED_IDLE_TIMEOUT: Duration = Duration::from_secs(6);
 /// A notification under the pointer stays up; check again after this long.
 const TOAST_HOVER_RECHECK: Duration = Duration::from_secs(1);
 const BAR_COUNT: usize = 4;
+/// The level bars alone are redrawn at this rate: they read as smooth well
+/// below the display's, and a playing track keeps them going for hours.
+const BARS_FRAME: Duration = Duration::from_millis(33);
 
 /// A vector icon from `icons`: painted at a centre, a size and a colour.
 type Glyph = fn(&mut Window, Point<Pixels>, f32, Hsla);
@@ -396,6 +399,8 @@ pub struct Island {
     bars: [f64; BAR_COUNT],
     bars_phase: f64,
     last_frame: Option<Instant>,
+    /// A bars-only frame is already scheduled.
+    bars_frame_pending: bool,
     applied_input: Option<Option<[i32; 4]>>,
     compact: Compact,
     /// The panel's width, measured each frame to fit its contents.
@@ -542,6 +547,7 @@ impl Island {
             bars: [0.2; BAR_COUNT],
             bars_phase: 0.0,
             last_frame: None,
+            bars_frame_pending: false,
             applied_input: None,
             compact: Compact::default(),
             panel_w: PANEL_W,
@@ -1530,8 +1536,8 @@ impl Island {
         .collect()
     }
 
-    /// Advances every animation. Returns whether another frame is needed.
-    fn step(&mut self, window: &Window) -> bool {
+    /// Advances every animation and says when the next frame is due.
+    fn step(&mut self, window: &Window) -> NextFrame {
         let now = Instant::now();
         let dt = self.last_frame.map_or(1.0 / 60.0, |last| {
             now.duration_since(last).as_secs_f64().min(0.05)
@@ -1584,11 +1590,30 @@ impl Island {
         .iter()
         .all(|s| s.is_settled());
         let settled = springs_settled && self.shown == target && self.content_alpha >= 1.0;
-        let more = !settled || bars_moving;
-        if !more {
+        if !settled {
+            NextFrame::Now
+        } else if bars_moving {
+            NextFrame::Bars
+        } else {
             self.last_frame = None;
+            NextFrame::Idle
         }
-        more
+    }
+
+    /// Redraws after `BARS_FRAME`, unless a redraw is already on its way.
+    fn schedule_bars_frame(&mut self, cx: &mut Context<Self>) {
+        if self.bars_frame_pending {
+            return;
+        }
+        self.bars_frame_pending = true;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(BARS_FRAME).await;
+            let _ = this.update(cx, |me, cx| {
+                me.bars_frame_pending = false;
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// Moves the equaliser bars. Returns whether they still move.
@@ -1699,14 +1724,26 @@ fn menu_level<'a>(entries: &'a [MenuEntry], path: &[usize]) -> &'a [MenuEntry] {
         .unwrap_or(entries)
 }
 
+/// When `Island::step` wants the next frame.
+enum NextFrame {
+    /// The shape or content is animating: every display frame.
+    Now,
+    /// Only the level bars move: at `BARS_FRAME`.
+    Bars,
+    /// Nothing moves until something changes.
+    Idle,
+}
+
 impl Render for Island {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         for image in self.stale_images.drain(..) {
             // An image that never reached the GPU atlas has nothing to free.
             let _ = window.drop_image(image);
         }
-        if self.step(window) {
-            window.request_animation_frame();
+        match self.step(window) {
+            NextFrame::Now => window.request_animation_frame(),
+            NextFrame::Bars => self.schedule_bars_frame(cx),
+            NextFrame::Idle => {}
         }
         self.apply_input_region(window);
 

@@ -17,6 +17,9 @@ const HTTP_TIMEOUT: Duration = Duration::from_secs(10);
 pub fn request(url: String, tx: Sender<Event>) {
     crate::util::spawn("risland-art", move || {
         let image = load(&url).and_then(|bytes| decode(&bytes));
+        // The download and the full-size decode are gone; give their
+        // memory back rather than keep it for the next track.
+        crate::memory::release();
         // The receiver only goes away on shutdown.
         let _ = tx.send_blocking(Event::Art { url, image });
     });
