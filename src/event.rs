@@ -242,6 +242,13 @@ pub enum Event {
     ConfigError(String),
 }
 
+/// A connected Bluetooth device and its charge, in percent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BluetoothDevice {
+    pub name: String,
+    pub battery: Option<u8>,
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::{Duration, Instant};

@@ -50,7 +50,7 @@ impl Island {
                     .child(text(self.clock_text(), 15.0, FontWeight::BOLD, white(1.0)))
                     .child(text(self.date_text(), 13.0, FontWeight::MEDIUM, white(0.6))),
             );
-        if let Some(row) = self.battery_row(12.0, 22.0) {
+        if let Some(row) = self.top_right(12.0, 22.0) {
             root = root.child(row);
         }
         root.into_any_element()
@@ -74,7 +74,7 @@ impl Island {
                 FontWeight::MEDIUM,
                 white(0.6),
             )));
-        if let Some(row) = self.battery_row(14.0, 26.0) {
+        if let Some(row) = self.top_right(14.0, 26.0) {
             root = root.child(div().absolute().right(px(24.0)).top(px(32.0)).child(row));
         }
         root.into_any_element()
@@ -113,6 +113,87 @@ impl Island {
             ))
             .child(icon),
         )
+    }
+
+    /// One chip per connected Bluetooth device with a battery: the battery
+    /// glyph at the device's level, then the percent.
+    fn bluetooth_row(&self, text_size: f32, icon_size: f32) -> Option<Div> {
+        if !self.bluetooth_devices.iter().any(|d| d.battery.is_some()) {
+            return None;
+        }
+        let mut row = div().flex().items_center().gap(px(6.0));
+        for d in &self.bluetooth_devices {
+            if let Some(percent) = d.battery {
+                let level = f32::from(percent) / 100.0;
+                let fill = if percent <= 20 {
+                    tint(RED, 1.0)
+                } else {
+                    white(1.0)
+                };
+                let icon = canvas(
+                    |_, _, _| {},
+                    move |bounds, (), window, _| {
+                        icons::battery(window, bounds.center(), icon_size, level, white(0.5), fill);
+                    },
+                )
+                .w(px(icon_size + 4.0))
+                .h(px(icon_size * 0.77));
+                row = row.child(icon).child(text(
+                    format!("{percent}%"),
+                    text_size,
+                    FontWeight::SEMIBOLD,
+                    white(1.0),
+                ));
+            }
+        }
+        Some(row)
+    }
+
+    /// The rows shown on the top-right of the panel's top block: the system
+    /// battery, and the Bluetooth devices' batteries.
+    fn top_right(&self, text_size: f32, icon_size: f32) -> Option<Div> {
+        let battery = self.battery_row(text_size, icon_size);
+        let bluetooth = self.bluetooth_row(text_size, icon_size);
+        if battery.is_none() && bluetooth.is_none() {
+            return None;
+        }
+        let mut row = div().flex().items_center().gap(px(6.0));
+        if let Some(b) = battery {
+            row = row.child(b);
+        }
+        if let Some(b) = bluetooth {
+            row = row.child(b);
+        }
+        Some(row)
+    }
+
+    /// The width `bluetooth_row` needs, as `bluetooth_row` lays it out.
+    pub(in crate::island) fn bluetooth_row_w(
+        &self,
+        window: &Window,
+        text_size: f32,
+        icon_size: f32,
+    ) -> f32 {
+        let mut total = 0.0;
+        let mut first = true;
+        for d in &self.bluetooth_devices {
+            if let Some(percent) = d.battery {
+                if !first {
+                    total += 6.0; // gap between the chips
+                }
+                first = false;
+                // Each chip: the glyph, a gap, and the percent.
+                total += (icon_size + 4.0)
+                    + 6.0
+                    + self.text_width(
+                        window,
+                        &format!("{percent}%"),
+                        text_size,
+                        FontWeight::SEMIBOLD,
+                    );
+            }
+        }
+        total
     }
 
     /// The footer's width with everything in it, as `footer` lays it out.

@@ -35,12 +35,13 @@ pub fn start(tx: Sender<Event>) {
             return;
         }
     };
+    // Watch every PropertiesChanged, from any Bluetooth interface: the
+    // device properties and the battery properties are two signals.
     let rule = MatchRule::builder()
         .msg_type(MessageType::Signal)
         .sender(BLUEZ)
         .and_then(|b| b.interface(PROPERTIES_IFACE))
         .and_then(|b| b.member("PropertiesChanged"))
-        .and_then(|b| b.arg(0, DEVICE_IFACE))
         .map(|b| b.build().to_owned());
     let iter = match rule.and_then(|rule| MessageIterator::for_match_rule(rule, &conn, Some(64))) {
         Ok(iter) => iter,
@@ -56,21 +57,51 @@ pub fn start(tx: Sender<Event>) {
                 continue;
             };
             let body = msg.body();
-            let Ok((_, changed, _)) = body.deserialize::<(
+            let Ok((iface, changed, _)) = body.deserialize::<(
                 String,
                 std::collections::HashMap<String, Value<'_>>,
                 Vec<String>,
             )>() else {
                 continue;
             };
-            let Some(connected) = changed.get("Connected").and_then(as_bool) else {
-                continue;
-            };
-            let (conn, tx) = (conn.clone(), tx.clone());
-            // Off the signal thread: a connection waits for the battery.
-            crate::util::spawn("risland-bluetooth-announce", move || {
-                announce(&conn, &tx, &path, connected);
-            });
+            match iface.as_str() {
+                DEVICE_IFACE => {
+                    if let Some(connected) = changed.get("Connected").and_then(as_bool) {
+                        let (conn, tx) = (conn.clone(), tx.clone());
+                        // Off the signal thread: a connection waits for the battery.
+                        crate::util::spawn("risland-bluetooth-announce", move || {
+                            announce(&conn, &tx, &path, connected);
+                        });
+                    }
+                }
+                BATTERY_IFACE => {
+                    let percent = changed
+                        .get("Percentage")
+                        .and_then(as_i64)
+                        .and_then(|p| u8::try_from(p).ok())
+                        .filter(|p| *p <= 100);
+                    if let Some(percent) = percent {
+                        let (conn, tx) = (conn.clone(), tx.clone());
+                        // Off the signal thread: reading the name is a
+                        // round trip.
+                        crate::util::spawn("risland-bluetooth-battery", move || {
+                            // Only report the battery while the device
+                            // is still connected.
+                            let still = get(&conn, &path, DEVICE_IFACE, "Connected")
+                                .and_then(|v| as_bool(&v));
+                            if still != Some(false) {
+                                let name = device_name(&conn, &path);
+                                let _ = tx.send_blocking(Event::Bluetooth {
+                                    name,
+                                    connected: true,
+                                    battery: Some(percent),
+                                });
+                            }
+                        });
+                    }
+                }
+                _ => {}
+            }
         }
     });
 }
@@ -89,6 +120,16 @@ fn get(conn: &Connection, path: &str, iface: &str, name: &str) -> Option<OwnedVa
     .ok()
 }
 
+fn device_name(conn: &Connection, path: &str) -> String {
+    ["Alias", "Name"]
+        .iter()
+        .find_map(|key| {
+            let v = get(conn, path, DEVICE_IFACE, key)?;
+            as_str(&v).map(str::to_owned)
+        })
+        .unwrap_or_else(|| "Bluetooth device".to_owned())
+}
+
 fn announce(conn: &Connection, tx: &Sender<Event>, path: &str, connected: bool) {
     if connected {
         std::thread::sleep(BATTERY_WAIT);
@@ -98,13 +139,7 @@ fn announce(conn: &Connection, tx: &Sender<Event>, path: &str, connected: bool) 
             return;
         }
     }
-    let name = ["Alias", "Name"]
-        .iter()
-        .find_map(|key| {
-            let v = get(conn, path, DEVICE_IFACE, key)?;
-            as_str(&v).map(str::to_owned)
-        })
-        .unwrap_or_else(|| "Bluetooth device".to_owned());
+    let name = device_name(conn, path);
     let battery = if connected {
         get(conn, path, BATTERY_IFACE, "Percentage")
             .and_then(|v| as_i64(&v))
