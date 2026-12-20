@@ -3,6 +3,10 @@
 An iOS-style dynamic island for [niri](https://github.com/YaLTeR/niri) and
 [Hyprland](https://hyprland.org), written in Rust with [GPUI](https://gpui.rs).
 
+<img width="212" height="46" alt="image" src="https://github.com/user-attachments/assets/07fdd824-8290-4b39-b472-9631a20bba30" />
+<img width="458" height="240" alt="image" src="https://github.com/user-attachments/assets/a83b3171-9b0d-4204-90a4-9c7ad441e3d7" />
+
+
 A black pill at the top of the screen shows the current workspace, the
 keyboard layout and the clock. On the right it shows an equaliser while a
 media player is active, the [Rex](#rex) server status, and a bell with the
