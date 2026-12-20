@@ -3,18 +3,64 @@
 An iOS-style dynamic island for [niri](https://github.com/YaLTeR/niri) and
 [Hyprland](https://hyprland.org), written in Rust with [GPUI](https://gpui.rs).
 
-A black pill at the top of the screen shows the clock, plus the current track
-(cover, title, artist, equaliser) when a media player is active. It morphs
-with spring animations into short-lived activities:
+A black pill at the top of the screen shows the current workspace, the
+keyboard layout and the clock. On the right it shows an equaliser while a
+media player is active, the [Rex](#rex) server status, and a bell with the
+number of unread notifications. It morphs with spring animations into
+short-lived activities:
 
 - volume and brightness changes
 - workspace switches and keyboard-layout switches (niri and Hyprland IPC)
 - charger plugged in, low battery
+- notifications: risland is a notification daemon (org.freedesktop.Notifications)
 
-Click the island to expand it into a media player (seek bar, previous,
-play/pause, next) or, with no player, a large clock with date and battery.
-Middle-click toggles play/pause; scrolling over the island changes the volume.
-Clicks next to the island go through to the windows below.
+Click the island to expand it into a panel. The panel shows a media player
+(seek bar, previous, play/pause, next) or, with no player, a large clock with
+the date and battery. Below that come recent notifications, the system tray,
+the Rex status and a [power menu](#power-menu). Middle-click toggles
+play/pause; scrolling over the island changes the volume. Clicks next to the
+island go through to the windows below.
+
+### Tray
+
+Tray items use the StatusNotifierItem protocol. If a bar such as Waybar
+already runs a tray watcher, risland shows the same items alongside it.
+Left-click activates an item, right-click opens its menu, middle-click runs
+its secondary action. Run `xembedsniproxy` to also see old XEmbed tray icons.
+
+### Notifications
+
+Only one notification daemon can run at a time. Stop swaync, mako or dunst
+before starting risland; otherwise risland waits and takes over when the other
+daemon exits. Click a popup to run its default action; right-click hides it.
+
+Most daemons are started on demand over D-Bus, so a stopped daemon comes back
+with the next notification or the next time its client runs. Masking its
+service stops that. `--runtime` makes the mask last only until the next
+reboot; leave it out to make it permanent. With dunst:
+
+```sh
+# Hand notifications to risland
+systemctl --user stop dunst
+systemctl --user mask --runtime dunst
+risland &
+
+# Hand them back to dunst (risland must exit first: it holds the name)
+pkill -x risland
+systemctl --user unmask --runtime dunst
+systemctl --user start dunst
+```
+
+For swaync or mako, use `swaync` or `mako` as the service name instead of
+`dunst`. If your compositor config also starts the daemon directly
+(`spawn-at-startup "dunst"`, `exec-once = dunst`), remove that line too.
+Otherwise it comes back at your next login.
+
+### Rex
+
+Shown only when the `rex` CLI is in `PATH`: a green dot with the number of
+connected clients, or a red dot while the server is down. risland checks every
+10 seconds with `rex --autostart=false`, so it never starts a server.
 
 ## Building
 
@@ -61,6 +107,119 @@ battery = true
 workspaces = true
 keyboard_layout = true
 low_battery_levels = [20, 10, 5]
+rex = true                    # only takes effect when `rex` is installed
+tray = true
+notifications = true          # act as the notification daemon
+notification_history = 20
+
+[power]                       # see "Power menu" below
+# command = "~/.config/risland/power.sh"
+# actions = [ { label = "Shut down", command = "systemctl poweroff", confirm = true } ]
 ```
 
 Unknown keys are an error, so typos do not pass silently.
+
+## Power menu
+
+The power button in the expanded panel opens a list of actions. Clicking an
+action runs its command with `sh -c`, then the island collapses. An action
+marked `confirm` needs a second click: the first one turns the row red and
+asks "Click again to …". Right-click the island to disarm it; the ✕ in the
+menu's title closes the menu.
+
+With no `[power]` section, the menu holds:
+
+| Label     | Command                                          | Confirm |
+|-----------|--------------------------------------------------|---------|
+| Lock      | `loginctl lock-session`                          | no      |
+| Suspend   | `systemctl suspend`                              | no      |
+| Log out   | `niri msg action quit --skip-confirmation`, `hyprctl dispatch exit`, or `loginctl terminate-session "$XDG_SESSION_ID"` elsewhere | yes |
+| Restart   | `systemctl reboot`                               | yes     |
+| Shut down | `systemctl poweroff`                             | yes     |
+
+`loginctl lock-session` only locks if a locker listens for it, for example
+`hypridle` or `swayidle -w lock 'swaylock'`. Otherwise set Lock's command to
+your locker directly.
+
+### A fixed list
+
+List the actions in the config. They replace the defaults; they are not added
+to them.
+
+```toml
+[power]
+actions = [
+    { label = "Lock",      command = "hyprlock" },
+    { label = "Suspend",   command = "systemctl suspend" },
+    { label = "Hibernate", command = "systemctl hibernate", confirm = true },
+    { label = "Windows",   command = "systemctl reboot --boot-loader-entry=windows.conf", confirm = true },
+    { label = "Shut down", command = "systemctl poweroff", confirm = true },
+]
+```
+
+`confirm` is optional and defaults to `false`.
+
+### A script
+
+To build the menu at runtime, set `command`. It overrides `actions`.
+
+```toml
+[power]
+command = "~/.config/risland/power.sh"
+```
+
+risland runs the command with `sh -c` each time the power button is clicked,
+so the menu can change between clicks. The menu says "Loading…" until the
+command finishes. The command prints the actions on standard output in one of
+two formats.
+
+**Lines.** One action per line: the label, a tab, the command, and optionally
+another tab and the word `confirm`. Blank lines and lines without a tab are
+skipped.
+
+```sh
+#!/bin/sh
+# ~/.config/risland/power.sh  (chmod +x)
+printf 'Lock\tloginctl lock-session\n'
+printf 'Suspend\tsystemctl suspend\n'
+
+# Only offer hibernate when there is swap to hibernate into.
+if [ "$(swapon --noheadings | wc -l)" -gt 0 ]; then
+    printf 'Hibernate\tsystemctl hibernate\tconfirm\n'
+fi
+
+# Offer the firmware setup only on UEFI machines.
+if [ -d /sys/firmware/efi ]; then
+    printf 'Reboot to firmware\tsystemctl reboot --firmware-setup\tconfirm\n'
+fi
+
+printf 'Restart\tsystemctl reboot\tconfirm\n'
+printf 'Shut down\tsystemctl poweroff\tconfirm\n'
+```
+
+Use `printf` with `\t`, not `echo`: some shells' `echo` does not expand `\t`.
+
+**JSON.** If the output starts with `[`, it is read as a JSON array of objects
+with the same keys as the config:
+
+```sh
+#!/bin/sh
+cat <<'JSON'
+[
+  { "label": "Lock", "command": "hyprlock" },
+  { "label": "Shut down", "command": "systemctl poweroff", "confirm": true }
+]
+JSON
+```
+
+Rules for scripts:
+
+- The script must finish within 5 seconds, or risland kills it.
+- What the script writes to standard error shows up in risland's log.
+- If the script fails to start, times out, prints invalid JSON or prints no
+  actions, risland logs why and shows the default menu instead. A broken script
+  never leaves you without a way to shut down.
+- Commands, from the config or a script, run through `sh -c` in risland's
+  environment. Pipes, `&&` and `$VARIABLES` work; a `~` only expands at the
+  start of a word. Nothing shows a command's output, so send it to a file if
+  you need to debug.
