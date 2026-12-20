@@ -34,8 +34,10 @@ pub enum LayerKind {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
-    /// Output connector name such as `DP-1`. Unset lets the compositor choose.
-    pub output: Option<String>,
+    /// Output connector names such as `DP-1`: one island on each. Takes one
+    /// name or a list. Empty lets the compositor choose one output.
+    #[serde(deserialize_with = "one_or_many")]
+    pub output: Vec<String>,
     pub layer: LayerKind,
     /// Gap between the top edge of the output and the island, in pixels.
     pub margin_top: i32,
@@ -73,7 +75,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
-            output: None,
+            output: Vec::new(),
             layer: LayerKind::Top,
             margin_top: 6,
             ignore_exclusive_zones: false,
@@ -96,6 +98,20 @@ impl Default for Config {
             power: crate::sources::power::PowerConfig::default(),
         }
     }
+}
+
+/// A string, or a list of strings.
+fn one_or_many<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum OneOrMany {
+        One(String),
+        Many(Vec<String>),
+    }
+    Ok(match OneOrMany::deserialize(d)? {
+        OneOrMany::One(name) => vec![name],
+        OneOrMany::Many(names) => names,
+    })
 }
 
 impl Config {
@@ -179,7 +195,7 @@ mod tests {
             "#,
         )
         .expect("full config parses");
-        assert_eq!(cfg.output.as_deref(), Some("DP-1"), "output");
+        assert_eq!(cfg.output, vec!["DP-1".to_owned()], "one output");
         let actions = cfg.power.actions.unwrap_or_default();
         assert_eq!(actions.len(), 2, "power actions");
         assert!(
@@ -206,6 +222,17 @@ mod tests {
             Config::parse("reserve_space = true").is_ok(),
             "reserve alone"
         );
+    }
+
+    #[test]
+    fn output_takes_a_list() {
+        let cfg = Config::parse(r#"output = ["DP-2", "DP-3"]"#).expect("a list parses");
+        assert_eq!(
+            cfg.output,
+            vec!["DP-2".to_owned(), "DP-3".to_owned()],
+            "list"
+        );
+        assert!(Config::parse("output = 3").is_err(), "a number is rejected");
     }
 
     #[test]

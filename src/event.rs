@@ -46,7 +46,7 @@ impl MediaInfo {
 }
 
 /// Decoded album art, ready to upload as a texture.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct ArtImage {
     pub width: u32,
     pub height: u32,
@@ -140,7 +140,7 @@ pub struct PowerAction {
     pub confirm: bool,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum Event {
     Media(Option<MediaInfo>),
     Art {
@@ -154,8 +154,10 @@ pub enum Event {
     Brightness {
         percent: u32,
     },
-    /// The focused workspace. `announce` is set when the user switched to it.
+    /// The workspace shown on `output`, or with `output: None`, the focused
+    /// workspace. `announce` is set when the user switched to it.
     Workspace {
+        output: Option<String>,
         name: String,
         announce: bool,
     },
@@ -181,6 +183,8 @@ pub enum Event {
     Notification(Notification),
     NotificationClosed(u32),
     PowerMenu(Vec<PowerAction>),
+    /// The notifications were seen on one island; the others clear their count.
+    NotesSeen,
 }
 
 #[cfg(test)]

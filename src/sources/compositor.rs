@@ -51,14 +51,30 @@ fn run(tx: &Sender<Event>, name: &str, mut session: impl FnMut() -> std::io::Res
 /// What a compositor event means for the island.
 #[derive(Debug, PartialEq, Eq)]
 enum Notice {
-    Workspace { name: String, announce: bool },
-    Layout { name: String, announce: bool },
+    /// The workspace shown on `output`; `None` means the focused one.
+    Workspace {
+        output: Option<String>,
+        name: String,
+        announce: bool,
+    },
+    Layout {
+        name: String,
+        announce: bool,
+    },
 }
 
 impl Notice {
     fn into_event(self) -> Event {
         match self {
-            Self::Workspace { name, announce } => Event::Workspace { name, announce },
+            Self::Workspace {
+                output,
+                name,
+                announce,
+            } => Event::Workspace {
+                output,
+                name,
+                announce,
+            },
             Self::Layout { name, announce } => Event::KeyboardLayout {
                 short: xkb::short_name(&name),
                 name,
@@ -76,32 +92,75 @@ fn send_all(tx: &Sender<Event>, notices: Vec<Notice>) -> Result<(), ()> {
     Ok(())
 }
 
+/// The workspace labels last reported, per output and for the focus, so
+/// only changes are sent.
+#[derive(Default)]
+struct Reported {
+    outputs: HashMap<String, String>,
+    focused: Option<String>,
+}
+
+impl Reported {
+    /// Reports `name` as shown on `output` (`None`: focused) if it changed, or
+    /// always when `announce` is set.
+    fn report(&mut self, output: Option<&str>, name: &str, announce: bool, out: &mut Vec<Notice>) {
+        let last = match output {
+            Some(o) => self.outputs.get(o),
+            None => self.focused.as_ref(),
+        };
+        if !announce && last.map(String::as_str) == Some(name) {
+            return;
+        }
+        match output {
+            Some(o) => {
+                self.outputs.insert(o.to_owned(), name.to_owned());
+            }
+            None => self.focused = Some(name.to_owned()),
+        }
+        out.push(Notice::Workspace {
+            output: output.map(str::to_owned),
+            name: name.to_owned(),
+            announce,
+        });
+    }
+}
+
 // ---------------------------------------------------------------- niri
+
+struct NiriWorkspace {
+    label: String,
+    output: Option<String>,
+    active: bool,
+}
 
 #[derive(Default)]
 struct NiriState {
-    /// Workspace id to the label shown for it.
-    workspaces: HashMap<u64, String>,
+    workspaces: HashMap<u64, NiriWorkspace>,
     focused: Option<u64>,
-    /// The label last reported, so renames and reindexing are reported too.
-    reported: Option<String>,
+    reported: Reported,
     layouts: Vec<String>,
 }
 
 impl NiriState {
-    fn report_focused(&mut self, announce: bool) -> Option<Notice> {
-        let label = self
-            .focused
-            .and_then(|id| self.workspaces.get(&id))?
-            .clone();
-        if !announce && self.reported.as_ref() == Some(&label) {
-            return None;
+    /// Reports every output's active workspace and the focused one.
+    /// `announce` marks workspace `id` as one the user just switched to.
+    fn report(&mut self, announced: Option<u64>) -> Vec<Notice> {
+        let mut out = Vec::new();
+        let mut ids: Vec<&u64> = self.workspaces.keys().collect();
+        ids.sort();
+        for id in ids {
+            let ws = &self.workspaces[id];
+            if let (true, Some(output)) = (ws.active, &ws.output) {
+                let announce = announced == Some(*id);
+                self.reported
+                    .report(Some(output), &ws.label, announce, &mut out);
+            }
         }
-        self.reported = Some(label.clone());
-        Some(Notice::Workspace {
-            name: label,
-            announce,
-        })
+        if let Some(ws) = self.focused.and_then(|id| self.workspaces.get(&id)) {
+            let announce = announced.is_some() && announced == self.focused;
+            self.reported.report(None, &ws.label, announce, &mut out);
+        }
+        out
     }
 
     fn handle(&mut self, event: &Value) -> Vec<Notice> {
@@ -119,15 +178,34 @@ impl NiriState {
                 if ws["is_focused"].as_bool() == Some(true) {
                     self.focused = Some(id);
                 }
-                self.workspaces.insert(id, label);
+                self.workspaces.insert(
+                    id,
+                    NiriWorkspace {
+                        label,
+                        output: ws["output"].as_str().map(str::to_owned),
+                        active: ws["is_active"].as_bool() == Some(true),
+                    },
+                );
             }
-            out.extend(self.report_focused(false));
+            out = self.report(None);
         } else if let Some(ev) = event.get("WorkspaceActivated") {
-            let id = ev["id"].as_u64();
-            if ev["focused"].as_bool() == Some(true) && id.is_some() && id != self.focused {
-                self.focused = id;
-                out.extend(self.report_focused(true));
+            let Some(id) = ev["id"].as_u64() else {
+                return out;
+            };
+            let focused = ev["focused"].as_bool() == Some(true);
+            let Some(output) = self.workspaces.get(&id).map(|w| w.output.clone()) else {
+                return out;
+            };
+            let switched = !self.workspaces[&id].active || (focused && self.focused != Some(id));
+            for (other, ws) in &mut self.workspaces {
+                if ws.output == output {
+                    ws.active = *other == id;
+                }
             }
+            if focused {
+                self.focused = Some(id);
+            }
+            out = self.report((focused && switched).then_some(id));
         } else if let Some(ev) = event.get("KeyboardLayoutsChanged") {
             let layouts = &ev["keyboard_layouts"];
             self.layouts = layouts["names"]
@@ -185,23 +263,40 @@ fn niri_session(socket: &Path, tx: &Sender<Event>) -> std::io::Result<()> {
 
 #[derive(Default)]
 struct HyprState {
-    workspace: Option<String>,
+    /// The monitor with the focus.
+    monitor: Option<String>,
+    reported: Reported,
     layout: Option<String>,
     /// The main keyboard; other devices report their own layouts.
     keyboard: Option<String>,
 }
 
 impl HyprState {
-    fn set_workspace(&mut self, name: &str, announce: bool) -> Option<Notice> {
-        if name.is_empty() || name.starts_with("special") || self.workspace.as_deref() == Some(name)
-        {
-            return None;
+    /// `name` is now shown on `monitor` (`None`: the focused monitor).
+    fn set_workspace(&mut self, monitor: Option<&str>, name: &str, announce: bool) -> Vec<Notice> {
+        let mut out = Vec::new();
+        if name.is_empty() || name.starts_with("special") {
+            return out;
         }
-        self.workspace = Some(name.to_owned());
-        Some(Notice::Workspace {
-            name: name.to_owned(),
-            announce,
-        })
+        let monitor = monitor.map(str::to_owned).or_else(|| self.monitor.clone());
+        let focused = monitor.is_none() || monitor == self.monitor;
+        // Hyprland repeats events (v1 and v2); only real changes announce.
+        let changed = |r: &Reported, m: Option<&str>| {
+            let last = match m {
+                Some(m) => r.outputs.get(m),
+                None => r.focused.as_ref(),
+            };
+            last.map(String::as_str) != Some(name)
+        };
+        if let Some(m) = monitor.as_deref() {
+            let announce = announce && focused && changed(&self.reported, Some(m));
+            self.reported.report(Some(m), name, announce, &mut out);
+        }
+        if focused {
+            let announce = announce && changed(&self.reported, None);
+            self.reported.report(None, name, announce, &mut out);
+        }
+        out
     }
 
     fn set_layout(&mut self, layout: &str, announce: bool) -> Option<Notice> {
@@ -215,11 +310,21 @@ impl HyprState {
         })
     }
 
-    /// The state before any event: `j/activeworkspace` and `j/devices` replies.
-    fn initial(&mut self, workspace: &Value, devices: &Value) -> Vec<Notice> {
+    /// The state before any event: `j/monitors` and `j/devices` replies.
+    fn initial(&mut self, monitors: &Value, devices: &Value) -> Vec<Notice> {
         let mut out = Vec::new();
-        if let Some(name) = workspace["name"].as_str() {
-            out.extend(self.set_workspace(name, false));
+        let monitors = monitors.as_array().cloned().unwrap_or_default();
+        self.monitor = monitors
+            .iter()
+            .find(|m| m["focused"].as_bool() == Some(true))
+            .and_then(|m| m["name"].as_str().map(str::to_owned));
+        for m in &monitors {
+            let (Some(name), Some(ws)) =
+                (m["name"].as_str(), m["activeWorkspace"]["name"].as_str())
+            else {
+                continue;
+            };
+            out.extend(self.set_workspace(Some(name), ws, false));
         }
         let keyboards = devices["keyboards"].as_array().cloned().unwrap_or_default();
         let main = keyboards
@@ -239,31 +344,45 @@ impl HyprState {
         let Some((kind, data)) = line.split_once(">>") else {
             return Vec::new();
         };
-        let notice = match kind {
-            // `workspacev2>>ID,NAME`; the older `workspace>>NAME` repeats it.
+        match kind {
+            // `workspacev2>>ID,NAME` on the focused monitor; `workspace>>NAME`
+            // repeats it.
             "workspacev2" => {
-                self.set_workspace(data.split_once(',').map_or(data, |(_, n)| n), true)
+                let name = data.split_once(',').map_or(data, |(_, n)| n);
+                self.set_workspace(None, name, true)
             }
-            "workspace" => self.set_workspace(data, true),
+            "workspace" => self.set_workspace(None, data, true),
             // `focusedmon>>MONITOR,WORKSPACE`: focus moved to another monitor.
-            "focusedmon" => data
-                .split_once(',')
-                .and_then(|(_, name)| self.set_workspace(name, true)),
-            // `activelayout>>KEYBOARD,LAYOUT`, once for every keyboard device.
-            "activelayout" => data.split_once(',').and_then(|(keyboard, layout)| {
-                let other = self
-                    .keyboard
-                    .as_deref()
-                    .is_some_and(|main| main != keyboard);
-                if other {
-                    None
-                } else {
-                    self.set_layout(layout, true)
+            "focusedmon" => match data.split_once(',') {
+                Some((monitor, name)) => {
+                    self.monitor = Some(monitor.to_owned());
+                    self.set_workspace(Some(monitor), name, true)
                 }
-            }),
-            _ => None,
-        };
-        notice.into_iter().collect()
+                None => Vec::new(),
+            },
+            // `moveworkspacev2>>ID,NAME,MONITOR`: a workspace moved monitors.
+            "moveworkspacev2" => match data.splitn(3, ',').collect::<Vec<_>>()[..] {
+                [_, name, monitor] => self.set_workspace(Some(monitor), name, false),
+                _ => Vec::new(),
+            },
+            // `activelayout>>KEYBOARD,LAYOUT`, once for every keyboard device.
+            "activelayout" => data
+                .split_once(',')
+                .and_then(|(keyboard, layout)| {
+                    let other = self
+                        .keyboard
+                        .as_deref()
+                        .is_some_and(|main| main != keyboard);
+                    if other {
+                        None
+                    } else {
+                        self.set_layout(layout, true)
+                    }
+                })
+                .into_iter()
+                .collect(),
+            _ => Vec::new(),
+        }
     }
 }
 
@@ -293,9 +412,9 @@ fn hyprland_session(signature: &str, tx: &Sender<Event>) -> std::io::Result<()> 
         hyprland_dir(signature).ok_or_else(|| std::io::Error::other("event socket not found"))?;
     let events = UnixStream::connect(dir.join(".socket2.sock"))?;
     let mut state = HyprState::default();
-    let workspace = hyprctl(&dir, "j/activeworkspace").unwrap_or(Value::Null);
+    let monitors = hyprctl(&dir, "j/monitors").unwrap_or(Value::Null);
     let devices = hyprctl(&dir, "j/devices").unwrap_or(Value::Null);
-    if send_all(tx, state.initial(&workspace, &devices)).is_err() {
+    if send_all(tx, state.initial(&monitors, &devices)).is_err() {
         return Ok(());
     }
     for line in BufReader::new(events).lines() {
@@ -312,8 +431,9 @@ mod tests {
 
     use super::{HyprState, NiriState, Notice};
 
-    fn ws(name: &str, announce: bool) -> Notice {
+    fn ws(output: Option<&str>, name: &str, announce: bool) -> Notice {
         Notice::Workspace {
+            output: output.map(str::to_owned),
             name: name.into(),
             announce,
         }
@@ -326,33 +446,54 @@ mod tests {
         }
     }
 
-    #[test]
-    fn niri_reports_state_and_announces_switches() {
+    fn niri_two_outputs() -> NiriState {
         let mut s = NiriState::default();
         let initial = json!({"WorkspacesChanged": {"workspaces": [
-            {"id": 1, "idx": 1, "name": null, "output": "DP-1", "is_focused": true},
-            {"id": 2, "idx": 2, "name": "web", "output": "DP-1", "is_focused": false},
+            {"id": 1, "idx": 1, "name": null, "output": "DP-2", "is_active": true, "is_focused": true},
+            {"id": 2, "idx": 2, "name": "web", "output": "DP-2", "is_active": false, "is_focused": false},
+            {"id": 3, "idx": 1, "name": null, "output": "DP-3", "is_active": true, "is_focused": false},
+            {"id": 4, "idx": 2, "name": null, "output": "DP-3", "is_active": false, "is_focused": false},
         ]}});
         assert_eq!(
             s.handle(&initial),
-            vec![ws("1", false)],
-            "initial state is silent"
+            vec![
+                ws(Some("DP-2"), "1", false),
+                ws(Some("DP-3"), "1", false),
+                ws(None, "1", false)
+            ],
+            "initial state is silent, per output and focused"
         );
         assert_eq!(
             s.handle(&initial),
             vec![],
             "unchanged state is not repeated"
         );
+        s
+    }
+
+    #[test]
+    fn niri_reports_each_output() {
+        let mut s = niri_two_outputs();
         let same = json!({"WorkspaceActivated": {"id": 1, "focused": true}});
         assert_eq!(s.handle(&same), vec![], "already focused");
         let switch = json!({"WorkspaceActivated": {"id": 2, "focused": true}});
         assert_eq!(
             s.handle(&switch),
-            vec![ws("web", true)],
-            "switch is announced"
+            vec![ws(Some("DP-2"), "web", true), ws(None, "web", true)],
+            "switch is announced on its output and as the focus"
         );
-        let other_output = json!({"WorkspaceActivated": {"id": 1, "focused": false}});
-        assert_eq!(s.handle(&other_output), vec![], "unfocused output");
+        let other = json!({"WorkspaceActivated": {"id": 4, "focused": false}});
+        assert_eq!(
+            s.handle(&other),
+            vec![ws(Some("DP-3"), "2", false)],
+            "an unfocused output changes quietly"
+        );
+        let focus_other = json!({"WorkspaceActivated": {"id": 4, "focused": true}});
+        assert_eq!(
+            s.handle(&focus_other),
+            vec![ws(Some("DP-3"), "2", true), ws(None, "2", true)],
+            "focusing another output announces its workspace"
+        );
     }
 
     #[test]
@@ -378,19 +519,32 @@ mod tests {
         );
     }
 
-    #[test]
-    fn hyprland_initial_state() {
+    fn hypr_two_monitors() -> HyprState {
         let mut s = HyprState::default();
-        let workspace = json!({"id": 3, "name": "3"});
+        let monitors = json!([
+            {"name": "DP-2", "focused": true, "activeWorkspace": {"id": 1, "name": "1"}},
+            {"name": "DP-3", "focused": false, "activeWorkspace": {"id": 6, "name": "6"}},
+        ]);
         let devices = json!({"keyboards": [
             {"name": "power-button", "active_keymap": "English (US)", "main": false},
             {"name": "at-kbd", "active_keymap": "Finnish", "main": true},
         ]});
         assert_eq!(
-            s.initial(&workspace, &devices),
-            vec![ws("3", false), layout("Finnish", false)],
+            s.initial(&monitors, &devices),
+            vec![
+                ws(Some("DP-2"), "1", false),
+                ws(None, "1", false),
+                ws(Some("DP-3"), "6", false),
+                layout("Finnish", false),
+            ],
             "initial"
         );
+        s
+    }
+
+    #[test]
+    fn hyprland_layouts() {
+        let mut s = hypr_two_monitors();
         assert_eq!(
             s.handle("activelayout>>power-button,English (US)"),
             vec![],
@@ -404,12 +558,12 @@ mod tests {
     }
 
     #[test]
-    fn hyprland_events() {
-        let mut s = HyprState::default();
+    fn hyprland_workspaces() {
+        let mut s = hypr_two_monitors();
         assert_eq!(
             s.handle("workspacev2>>3,3"),
-            vec![ws("3", true)],
-            "v2 event"
+            vec![ws(Some("DP-2"), "3", true), ws(None, "3", true)],
+            "switch on the focused monitor"
         );
         assert_eq!(s.handle("workspace>>3"), vec![], "v1 duplicate");
         assert_eq!(
@@ -418,9 +572,19 @@ mod tests {
             "special"
         );
         assert_eq!(
-            s.handle("focusedmon>>DP-2,7"),
-            vec![ws("7", true)],
-            "monitor focus"
+            s.handle("focusedmon>>DP-3,6"),
+            vec![ws(None, "6", true)],
+            "focus moves to the other monitor's workspace"
+        );
+        assert_eq!(
+            s.handle("workspacev2>>7,7"),
+            vec![ws(Some("DP-3"), "7", true), ws(None, "7", true)],
+            "now switches happen on DP-3"
+        );
+        assert_eq!(
+            s.handle("moveworkspacev2>>8,8,DP-2"),
+            vec![ws(Some("DP-2"), "8", false)],
+            "a workspace moved to DP-2"
         );
         assert_eq!(s.handle("garbage"), vec![], "garbage");
     }

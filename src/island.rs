@@ -320,6 +320,13 @@ pub struct Island {
     tray: Option<Tray>,
     notifier: Option<Notifications>,
     rex_installed: bool,
+    /// The output this island is on; `None` follows the focused output.
+    output: Option<String>,
+    /// The first island does the work that must happen once: fetching art
+    /// and telling clients about notifications dropped from the history.
+    primary: bool,
+    /// A tray item was clicked here, so its menu should open here.
+    awaiting_tray_menu: bool,
 
     width: Spring,
     height: Spring,
@@ -376,6 +383,8 @@ pub struct Setup {
     pub tray: Option<Tray>,
     pub notifier: Option<Notifications>,
     pub rex_installed: bool,
+    pub output: Option<String>,
+    pub primary: bool,
 }
 
 impl Island {
@@ -390,6 +399,8 @@ impl Island {
             tray,
             notifier,
             rex_installed,
+            output,
+            primary,
         } = setup;
 
         // Data sources report through the channel; apply each event in turn.
@@ -428,6 +439,9 @@ impl Island {
             tray,
             notifier,
             rex_installed,
+            output,
+            primary,
+            awaiting_tray_menu: false,
             width: shape(if hidden { COMPACT_H } else { CLOCK_W }),
             height: shape(COMPACT_H),
             radius: shape(COMPACT_H / 2.0),
@@ -490,7 +504,11 @@ impl Island {
             Event::Brightness { percent } if self.cfg.brightness => {
                 self.show_hud(Hud::Brightness(percent), cx);
             }
-            Event::Workspace { name, announce } if self.cfg.workspaces => {
+            Event::Workspace {
+                output,
+                name,
+                announce,
+            } if self.cfg.workspaces && output == self.output => {
                 self.workspace = Some(name.clone());
                 if announce {
                     self.show_hud(Hud::Workspace(name), cx);
@@ -530,7 +548,12 @@ impl Island {
                 entries,
             } => {
                 // Only a menu the user just asked for, from the open panel.
-                if self.expanded && self.menu.is_none() && !entries.is_empty() {
+                if self.expanded
+                    && self.awaiting_tray_menu
+                    && self.menu.is_none()
+                    && !entries.is_empty()
+                {
+                    self.awaiting_tray_menu = false;
                     self.menu = Some(Menu::Tray {
                         key,
                         title,
@@ -545,7 +568,8 @@ impl Island {
                 }
             }
             Event::Notification(note) => self.add_note(note, cx),
-            Event::NotificationClosed(id) => self.remove_note(id, None),
+            Event::NotificationClosed(id) => self.drop_note(id),
+            Event::NotesSeen => self.unread = 0,
             Event::Volume { .. }
             | Event::Brightness { .. }
             | Event::Workspace { .. }
@@ -572,7 +596,7 @@ impl Island {
         if url != self.art_url {
             self.replace_art(None);
             self.art_url.clone_from(&url);
-            if let Some(url) = url {
+            if let Some(url) = url.filter(|_| self.primary) {
                 art::request(url, self.tx.clone());
             }
         }
@@ -623,7 +647,8 @@ impl Island {
         let keep = self.cfg.notification_history.max(1);
         while self.notes.len() > keep {
             if let Some(old) = self.notes.pop() {
-                if let Some(notifier) = &self.notifier {
+                // Every island drops it; one tells the client.
+                if let (true, Some(notifier)) = (self.primary, &self.notifier) {
                     notifier.closed(old.note.id, CloseReason::Expired);
                 }
                 self.retire(old.icon);
@@ -635,15 +660,23 @@ impl Island {
         }
     }
 
-    /// Drops a notification. `reason` is told to its sender; `None` when the
-    /// sender already knows (it closed the notification itself).
+    /// Closes a notification here and on every other island. `reason` is told
+    /// to its sender; `None` when the sender already knows.
     fn remove_note(&mut self, id: u32, reason: Option<CloseReason>) {
+        let known = self.notes.iter().any(|n| n.note.id == id);
+        if let (true, Some(reason), Some(notifier)) = (known, reason, &self.notifier) {
+            notifier.closed(id, reason);
+        }
+        self.drop_note(id);
+        // The other islands drop it when this comes back around.
+        let _ = self.tx.try_send(Event::NotificationClosed(id));
+    }
+
+    /// Forgets a notification on this island only.
+    fn drop_note(&mut self, id: u32) {
         if let Some(pos) = self.notes.iter().position(|n| n.note.id == id) {
             let old = self.notes.remove(pos);
             self.retire(old.icon);
-            if let (Some(reason), Some(notifier)) = (reason, &self.notifier) {
-                notifier.closed(id, reason);
-            }
         }
         if self.toast == Some(id) {
             self.toast = None;
@@ -770,12 +803,16 @@ impl Island {
         self.expanded = expanded;
         self.collapse_serial += 1;
         self.menu = None;
+        self.awaiting_tray_menu = false;
         if expanded {
             self.hud = None;
             self.hud_serial += 1;
             self.toast = None;
             self.toast_serial += 1;
-            self.unread = 0;
+            if self.unread > 0 {
+                self.unread = 0;
+                let _ = self.tx.try_send(Event::NotesSeen);
+            }
             if !self.hovered {
                 self.schedule_collapse(EXPANDED_IDLE_TIMEOUT, cx);
             }
@@ -856,6 +893,8 @@ impl Island {
 
     fn tray_click(&mut self, key: &str, button: MouseButton) {
         let Some(tray) = &self.tray else { return };
+        // A left click opens the menu of items that only have one.
+        self.awaiting_tray_menu = button != MouseButton::Middle;
         let command = match button {
             MouseButton::Left => TrayCommand::Activate(key.to_owned()),
             MouseButton::Middle => TrayCommand::SecondaryActivate(key.to_owned()),

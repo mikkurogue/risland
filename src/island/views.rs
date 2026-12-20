@@ -4,8 +4,8 @@ use std::rc::Rc;
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, Context, Div, FontWeight, Hsla, ImageSource, MouseButton, MouseUpEvent, Pixels,
-    Point, SharedString, Window, canvas, div, img, point, px, relative, size,
+    AnyElement, Context, Div, ElementId, FontWeight, Hsla, ImageSource, MouseButton, MouseUpEvent,
+    Pixels, Point, SharedString, Stateful, Window, canvas, div, img, point, px, relative, size,
 };
 
 use super::{
@@ -68,13 +68,17 @@ fn ago(elapsed: std::time::Duration) -> String {
 
 impl Island {
     /// An element that handles its own clicks: they do not reach the island.
+    ///
+    /// The `id` must be unique among its siblings: GPUI only tracks hover
+    /// state, and redraws when it changes, for elements with an id.
     fn button(
         cx: &Context<Self>,
+        id: impl Into<ElementId>,
         buttons: &[MouseButton],
         on_click: impl Fn(&mut Self, MouseButton, &mut Context<Self>) + 'static,
-    ) -> Div {
+    ) -> Stateful<Div> {
         let on_click = Rc::new(on_click);
-        let mut el = div().cursor_pointer();
+        let mut el = div().id(id).cursor_pointer();
         for &button in buttons {
             let on_click = Rc::clone(&on_click);
             el = el.on_mouse_up(
@@ -369,6 +373,7 @@ impl Island {
         let critical = note.note.urgency == 2;
         let mut root = Self::button(
             cx,
+            "toast",
             &[MouseButton::Left, MouseButton::Right],
             move |me, b, _| {
                 if b == MouseButton::Left {
@@ -415,11 +420,16 @@ impl Island {
                 .items_start()
                 .gap(px(8.0))
                 .px(px(16.0));
-            for (key, label) in actions {
+            for (i, (key, label)) in actions.into_iter().enumerate() {
                 row = row.child(
-                    Self::button(cx, &[MouseButton::Left], move |me, _, _| {
-                        me.activate_note(id, &key);
-                    })
+                    Self::button(
+                        cx,
+                        ("toast-action", i),
+                        &[MouseButton::Left],
+                        move |me, _, _| {
+                            me.activate_note(id, &key);
+                        },
+                    )
                     .flex_1()
                     .h(px(28.0))
                     .rounded(px(14.0))
@@ -574,7 +584,7 @@ impl Island {
             (l.next_x, MediaAction::Next, dim(media.can_go_next)),
         ];
         let playing = media.playing;
-        for (x, action, color) in controls {
+        for (i, (x, action, color)) in controls.into_iter().enumerate() {
             let icon = canvas(
                 |_, _, _| {},
                 move |bounds, (), window, _| {
@@ -589,7 +599,7 @@ impl Island {
             )
             .size_full();
             root = root.child(
-                Self::button(cx, &[MouseButton::Left], move |me, _, _| {
+                Self::button(cx, ("media", i), &[MouseButton::Left], move |me, _, _| {
                     me.media_action(action)
                 })
                 .absolute()
@@ -672,11 +682,13 @@ impl Island {
             .px(px(8.0))
             .child(text(title, 12.0, FontWeight::SEMIBOLD, white(0.55)))
             .child(
-                Self::button(cx, &[MouseButton::Left], |me, _, _| me.clear_notes())
-                    .px(px(10.0))
-                    .rounded(px(10.0))
-                    .hover(|s| s.bg(white(0.1)))
-                    .child(text("Clear all", 12.0, FontWeight::SEMIBOLD, white(0.7))),
+                Self::button(cx, "clear-notes", &[MouseButton::Left], |me, _, _| {
+                    me.clear_notes()
+                })
+                .px(px(10.0))
+                .rounded(px(10.0))
+                .hover(|s| s.bg(white(0.1)))
+                .child(text("Clear all", 12.0, FontWeight::SEMIBOLD, white(0.7))),
             );
         let mut list = div()
             .flex()
@@ -688,7 +700,7 @@ impl Island {
             .child(header);
         for note in self.notes.iter().take(PANEL_NOTES) {
             let id = note.note.id;
-            let close = Self::button(cx, &[MouseButton::Left], move |me, _, _| {
+            let close = Self::button(cx, "close", &[MouseButton::Left], move |me, _, _| {
                 me.remove_note(
                     id,
                     Some(crate::sources::notifications::CloseReason::Dismissed),
@@ -700,9 +712,14 @@ impl Island {
             .hover(|s| s.bg(white(0.14)))
             .child(glyph(22.0, 10.0, icons::close, white(0.6)));
             list = list.child(
-                Self::button(cx, &[MouseButton::Left], move |me, _, _| {
-                    me.activate_note(id, "default");
-                })
+                Self::button(
+                    cx,
+                    ("note", u64::from(id)),
+                    &[MouseButton::Left],
+                    move |me, _, _| {
+                        me.activate_note(id, "default");
+                    },
+                )
                 .h(px(NOTE_H))
                 .flex()
                 .items_center()
@@ -728,10 +745,16 @@ impl Island {
             .gap(px(2.0))
             .min_w_0()
             .overflow_hidden();
-        for entry in self.tray_items.iter().filter(|e| !e.item.passive) {
+        for (i, entry) in self
+            .tray_items
+            .iter()
+            .filter(|e| !e.item.passive)
+            .enumerate()
+        {
             let key = entry.item.key.clone();
             let mut button = Self::button(
                 cx,
+                ("tray", i),
                 &[MouseButton::Left, MouseButton::Middle, MouseButton::Right],
                 move |me, b, _| me.tray_click(&key, b),
             )
@@ -780,12 +803,14 @@ impl Island {
             );
         }
         right = right.child(
-            Self::button(cx, &[MouseButton::Left], |me, _, _| me.open_power_menu())
-                .size(px(34.0))
-                .rounded(px(17.0))
-                .bg(white(0.12))
-                .hover(|s| s.bg(tint(RED, 0.85)))
-                .child(glyph(34.0, 16.0, icons::power, white(1.0))),
+            Self::button(cx, "power", &[MouseButton::Left], |me, _, _| {
+                me.open_power_menu()
+            })
+            .size(px(34.0))
+            .rounded(px(17.0))
+            .bg(white(0.12))
+            .hover(|s| s.bg(tint(RED, 0.85)))
+            .child(glyph(34.0, 16.0, icons::power, white(1.0))),
         );
 
         div()
@@ -824,16 +849,18 @@ impl Island {
             .px(px(16.0));
         head = if back {
             head.child(
-                Self::button(cx, &[MouseButton::Left], |me, _, _| me.menu_back())
-                    .size(px(24.0))
-                    .rounded(px(12.0))
-                    .hover(|s| s.bg(white(0.12)))
-                    .child(glyph(
-                        24.0,
-                        14.0,
-                        |w, c, s, col| icons::chevron(w, c, s, true, col),
-                        white(0.8),
-                    )),
+                Self::button(cx, "menu-back", &[MouseButton::Left], |me, _, _| {
+                    me.menu_back()
+                })
+                .size(px(24.0))
+                .rounded(px(12.0))
+                .hover(|s| s.bg(white(0.12)))
+                .child(glyph(
+                    24.0,
+                    14.0,
+                    |w, c, s, col| icons::chevron(w, c, s, true, col),
+                    white(0.8),
+                )),
             )
         } else if power {
             head.child(glyph(20.0, 15.0, icons::power, white(0.7)))
@@ -848,11 +875,13 @@ impl Island {
                     .truncate(),
             )
             .child(
-                Self::button(cx, &[MouseButton::Left], |me, _, _| me.menu = None)
-                    .size(px(24.0))
-                    .rounded(px(12.0))
-                    .hover(|s| s.bg(white(0.12)))
-                    .child(glyph(24.0, 10.0, icons::close, white(0.6))),
+                Self::button(cx, "menu-close", &[MouseButton::Left], |me, _, _| {
+                    me.menu = None
+                })
+                .size(px(24.0))
+                .rounded(px(12.0))
+                .hover(|s| s.bg(white(0.12)))
+                .child(glyph(24.0, 10.0, icons::close, white(0.6))),
             );
 
         let mut list = div()
@@ -881,9 +910,14 @@ impl Island {
                     } else {
                         action.label.clone()
                     };
-                    let row = Self::button(cx, &[MouseButton::Left], move |me, _, cx| {
-                        me.menu_pick(i, cx);
-                    })
+                    let row = Self::button(
+                        cx,
+                        ("power-row", i),
+                        &[MouseButton::Left],
+                        move |me, _, cx| {
+                            me.menu_pick(i, cx);
+                        },
+                    )
                     .h(px(MENU_ROW_H))
                     .flex_shrink_0()
                     .flex()
@@ -913,9 +947,14 @@ impl Island {
                         continue;
                     }
                     let color = white(if entry.enabled { 0.95 } else { 0.35 });
-                    let mut row = Self::button(cx, &[MouseButton::Left], move |me, _, cx| {
-                        me.menu_pick(i, cx);
-                    })
+                    let mut row = Self::button(
+                        cx,
+                        ("menu-row", i),
+                        &[MouseButton::Left],
+                        move |me, _, cx| {
+                            me.menu_pick(i, cx);
+                        },
+                    )
                     .h(px(MENU_ROW_H))
                     .flex_shrink_0()
                     .flex()

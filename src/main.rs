@@ -86,7 +86,8 @@ fn main() -> ExitCode {
     };
 
     let font = config.font.clone().unwrap_or_else(system_sans_font);
-    gpui_platform::application().run(move |cx: &mut App| open(cx, config, font.into()));
+    let font = SharedString::from(font);
+    gpui_platform::application().run(move |cx: &mut App| open(cx, &config, &font));
     ExitCode::SUCCESS
 }
 
@@ -128,7 +129,7 @@ fn find_display(cx: &App, name: &str) -> Option<DisplayId> {
         .map(|d| d.id())
 }
 
-fn open(cx: &mut App, config: Config, font: SharedString) {
+fn open(cx: &mut App, config: &Config, font: &SharedString) {
     let (tx, events) = async_channel::unbounded::<Event>();
     let player = if config.media {
         mpris::start(tx.clone())
@@ -163,13 +164,18 @@ fn open(cx: &mut App, config: Config, font: SharedString) {
         None
     };
 
-    let display_id = config.output.as_deref().and_then(|name| {
-        let id = find_display(cx, name);
-        if id.is_none() {
-            eprintln!("risland: no output named {name}, using the default one");
+    // One island per configured output that exists; with none, one island
+    // where the compositor puts it.
+    let mut targets: Vec<(Option<String>, DisplayId)> = Vec::new();
+    for name in &config.output {
+        match find_display(cx, name) {
+            Some(id) if targets.iter().all(|(_, t)| *t != id) => {
+                targets.push((Some(name.clone()), id));
+            }
+            Some(_) => {}
+            None => eprintln!("risland: no output named {name}"),
         }
-        id
-    });
+    }
     let layer = match config.layer {
         LayerKind::Background => Layer::Background,
         LayerKind::Bottom => Layer::Bottom,
@@ -185,7 +191,7 @@ fn open(cx: &mut App, config: Config, font: SharedString) {
     } else {
         0.0
     };
-    let options = WindowOptions {
+    let options = |display_id: Option<DisplayId>| WindowOptions {
         titlebar: None,
         window_bounds: Some(WindowBounds::Windowed(Bounds::new(
             point(px(0.0), px(0.0)),
@@ -198,6 +204,9 @@ fn open(cx: &mut App, config: Config, font: SharedString) {
         is_movable: false,
         is_resizable: false,
         is_minimizable: false,
+        // The island never has keyboard focus, so GPUI would treat it as an
+        // inactive window forever and cap it at 30 fps.
+        inactive_frame_interval: None,
         kind: WindowKind::LayerShell(LayerShellOptions {
             namespace: "risland".to_owned(),
             layer,
@@ -210,22 +219,53 @@ fn open(cx: &mut App, config: Config, font: SharedString) {
         ..Default::default()
     };
 
-    let setup = Setup {
-        cfg: config,
-        font,
-        events,
-        tx,
-        mpris: player,
-        audio: audio_backend,
-        tray,
-        notifier,
-        rex_installed,
+    let windows: Vec<(Option<String>, Option<DisplayId>)> = if targets.is_empty() {
+        if !config.output.is_empty() {
+            eprintln!("risland: none of the configured outputs exist, using the default one");
+        }
+        vec![(None, None)]
+    } else {
+        targets
+            .into_iter()
+            .map(|(name, id)| (name, Some(id)))
+            .collect()
     };
-    let window = cx.open_window(options, move |_, cx| cx.new(|cx| Island::new(setup, cx)));
-    cx.spawn(async move |cx| {
-        if let Err(e) = window.await {
-            eprintln!("risland: cannot open the island: {e:#}");
-            cx.update(|cx| cx.quit());
+
+    // Every island sees every event: the sources feed one channel, and this
+    // task copies each event to every island.
+    let mut feeds = Vec::with_capacity(windows.len());
+    for (i, (output, display_id)) in windows.into_iter().enumerate() {
+        let (feed, island_events) = async_channel::unbounded::<Event>();
+        feeds.push(feed);
+        let setup = Setup {
+            cfg: config.clone(),
+            font: font.clone(),
+            events: island_events,
+            tx: tx.clone(),
+            mpris: player.clone(),
+            audio: audio_backend,
+            tray: tray.clone(),
+            notifier: notifier.clone(),
+            rex_installed,
+            output,
+            primary: i == 0,
+        };
+        let window = cx.open_window(options(display_id), move |_, cx| {
+            cx.new(|cx| Island::new(setup, cx))
+        });
+        cx.spawn(async move |cx| {
+            if let Err(e) = window.await {
+                eprintln!("risland: cannot open the island: {e:#}");
+                cx.update(|cx| cx.quit());
+            }
+        })
+        .detach();
+    }
+    cx.spawn(async move |_| {
+        while let Ok(event) = events.recv().await {
+            for feed in &feeds {
+                let _ = feed.try_send(event.clone());
+            }
         }
     })
     .detach();
