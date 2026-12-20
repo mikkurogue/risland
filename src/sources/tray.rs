@@ -449,6 +449,8 @@ impl Worker {
             "AboutToShow",
             &(0_i32,),
         );
+        type RawMenuNode = (i32, HashMap<String, OwnedValue>, Vec<OwnedValue>);
+
         let layout = self
             .conn
             .call_method(
@@ -458,9 +460,9 @@ impl Worker {
                 "GetLayout",
                 &(0_i32, -1_i32, Vec::<&str>::new()),
             )
-            .and_then(|reply| reply.body().deserialize::<(u32, OwnedValue)>());
+            .and_then(|reply| reply.body().deserialize::<(u32, RawMenuNode)>());
         let entries = match layout {
-            Ok((_, root)) => menu_entry(&root).map(|e| e.children).unwrap_or_default(),
+            Ok((_, (_, _, children))) => children.iter().filter_map(|c| menu_entry(c)).collect(),
             Err(e) => {
                 eprintln!("risland: cannot read tray menu: {e}");
                 return;
