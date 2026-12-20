@@ -71,6 +71,9 @@ pub struct Config {
     pub notifications: bool,
     /// Notifications kept in the expanded panel's history.
     pub notification_history: usize,
+    /// Start with Do Not Disturb on: notifications go to the history without
+    /// a popup, except critical ones. The panel has a button to toggle it.
+    pub dnd: bool,
     pub power: crate::sources::power::PowerConfig,
     /// Height of the compact island / bar in pixels.
     pub height: f32,
@@ -100,6 +103,7 @@ impl Default for Config {
             tray: true,
             notifications: true,
             notification_history: 20,
+            dnd: false,
             power: crate::sources::power::PowerConfig::default(),
             height: 36.0,
         }
@@ -195,6 +199,7 @@ mod tests {
             tray = false
             notifications = false
             notification_history = 5
+            dnd = true
 
             [power]
             actions = [
@@ -214,6 +219,7 @@ mod tests {
         assert_eq!(cfg.layer, LayerKind::Overlay, "layer");
         assert_eq!(cfg.idle, IdleStyle::Hidden, "idle");
         assert_eq!(cfg.low_battery_levels, vec![15], "low battery levels");
+        assert!(cfg.dnd, "dnd");
     }
 
     #[test]
@@ -250,10 +256,7 @@ mod tests {
             Config::parse(r#"date_format = "%d/%m/%Y""#).is_ok(),
             "valid format"
         );
-        assert!(
-            Config::parse(r#"date_format = "%""#).is_err(),
-            "dangling %"
-        );
+        assert!(Config::parse(r#"date_format = "%""#).is_err(), "dangling %");
     }
 
     #[test]

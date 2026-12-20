@@ -346,6 +346,29 @@ pub fn bell(window: &mut Window, c: Point<Pixels>, s: f32, color: Hsla) {
     circle(window, cx, cy + 0.34 * s, 0.1 * s, color);
 }
 
+/// A crescent moon, open towards the top right.
+pub fn moon(window: &mut Window, c: Point<Pixels>, s: f32, color: Hsla) {
+    let (cx, cy) = (f32::from(c.x), f32::from(c.y));
+    // The moon is a circle of radius `outer` minus one of radius `inner`
+    // whose centre sits `d` towards the top right. Both edges meet where
+    // the circles cross, `a` along that direction and `h` to either side.
+    let (outer, inner, d) = (0.4 * s, 0.32 * s, 0.26 * s);
+    let a = (outer * outer - inner * inner + d * d) / (2.0 * d);
+    let h = (outer * outer - a * a).sqrt();
+    let k = std::f32::consts::FRAC_1_SQRT_2;
+    let (mx, my) = (cx + a * k, cy - a * k);
+    let p1 = pt(mx + h * k, my + h * k);
+    let p2 = pt(mx - h * k, my - h * k);
+    let mut b = PathBuilder::fill();
+    b.move_to(p1);
+    b.arc_to(point(px(outer), px(outer)), px(0.0), true, true, p2);
+    b.arc_to(point(px(inner), px(inner)), px(0.0), false, false, p1);
+    b.close();
+    if let Ok(path) = b.build() {
+        window.paint_path(path, color);
+    }
+}
+
 /// A diagonal cross.
 pub fn close(window: &mut Window, c: Point<Pixels>, s: f32, color: Hsla) {
     let (cx, cy) = (f32::from(c.x), f32::from(c.y));

@@ -114,6 +114,8 @@ fn tint(c: [f32; 3], a: f32) -> Hsla {
 
 const GREEN: [f32; 3] = [0.2, 0.84, 0.29];
 const RED: [f32; 3] = [1.0, 0.27, 0.23];
+/// Do Not Disturb.
+const INDIGO: [f32; 3] = [0.37, 0.36, 0.9];
 
 // ----------------------------------------------------------------- state
 
@@ -368,6 +370,8 @@ pub struct Island {
     /// Newest first.
     notes: Vec<Note>,
     unread: usize,
+    /// Do Not Disturb: new notifications get no popup unless critical.
+    dnd: bool,
     toast: Option<u32>,
     toast_serial: u64,
 }
@@ -475,6 +479,7 @@ impl Island {
             tray_items: Vec::new(),
             notes: Vec::new(),
             unread: 0,
+            dnd: cfg.dnd,
             toast: None,
             toast_serial: 0,
             cfg,
@@ -571,6 +576,7 @@ impl Island {
             Event::Notification(note) => self.add_note(note, cx),
             Event::NotificationClosed(id) => self.drop_note(id),
             Event::NotesSeen => self.unread = 0,
+            Event::Dnd(on) => self.dnd = on,
             Event::Volume { .. }
             | Event::Brightness { .. }
             | Event::Workspace { .. }
@@ -631,6 +637,7 @@ impl Island {
     fn add_note(&mut self, note: Notification, cx: &mut Context<Self>) {
         let id = note.id;
         let timeout = note.timeout;
+        let popup = !self.dnd || note.urgency == 2;
         let entry = Note {
             icon: note.icon.as_ref().and_then(IconImage::new),
             note,
@@ -656,7 +663,7 @@ impl Island {
             }
         }
         self.unread = self.unread.min(self.notes.len());
-        if !self.expanded {
+        if !self.expanded && popup {
             self.show_toast(id, timeout, cx);
         }
     }
@@ -699,6 +706,12 @@ impl Island {
             }
             _ => self.remove_note(id, Some(CloseReason::Dismissed)),
         }
+    }
+
+    /// Turns Do Not Disturb on or off on every island.
+    fn toggle_dnd(&mut self) {
+        self.dnd = !self.dnd;
+        let _ = self.tx.try_send(Event::Dnd(self.dnd));
     }
 
     fn clear_notes(&mut self) {
@@ -1102,6 +1115,8 @@ impl Island {
             },
             bell: if self.unread > 0 {
                 icon_and_text(13.0, 3.0, &self.unread.to_string())
+            } else if self.dnd {
+                13.0
             } else {
                 0.0
             },

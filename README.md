@@ -38,6 +38,11 @@ Only one notification daemon can run at a time. Stop swaync, mako or dunst
 before starting risland; otherwise risland waits and takes over when the other
 daemon exits. Click a popup to run its default action; right-click hides it.
 
+The moon button in the panel turns on Do Not Disturb. New notifications then
+go straight to the panel's history without a popup; critical ones still pop
+up. While it is on, a moon replaces the bell in the compact island, and stays
+there even with nothing unread. `dnd = true` starts risland with it on.
+
 Most daemons are started on demand over D-Bus, so a stopped daemon comes back
 with the next notification or the next time its client runs. Masking its
 service stops that. `--runtime` makes the mask last only until the next
@@ -118,6 +123,7 @@ rex = true                    # only takes effect when `rex` is installed
 tray = true
 notifications = true          # act as the notification daemon
 notification_history = 20
+dnd = false                   # start with Do Not Disturb on
 
 [power]                       # see "Power menu" below
 # command = "~/.config/risland/power.sh"

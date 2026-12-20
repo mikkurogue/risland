@@ -185,6 +185,8 @@ pub enum Event {
     PowerMenu(Vec<PowerAction>),
     /// The notifications were seen on one island; the others clear their count.
     NotesSeen,
+    /// Do Not Disturb was turned on or off on one island; all of them follow.
+    Dnd(bool),
 }
 
 #[cfg(test)]

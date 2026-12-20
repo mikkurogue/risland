@@ -9,11 +9,11 @@ use gpui::{
 };
 
 use super::{
-    BAR_COUNT, COMPACT_GAP, COMPACT_ITEM_GAP, COMPACT_PAD, FOOTER_H, GREEN, Hud, IconImage, Island,
-    MENU_MAX_LIST_H, MENU_PAD, MENU_ROW_H, MENU_SEP_H, MENU_TITLE_H, MediaAction, MediaLayout,
-    Menu, NOTE_GAP, NOTE_H, NOTES_BOTTOM, NOTES_HEADER_H, Note, PANEL_CLOCK_H, PANEL_HEADER_H,
-    PANEL_MEDIA_H, PANEL_NOTES, PANEL_W, RED, TOAST_ACTIONS_H, TOAST_H, View, format_time,
-    hud_texts, menu_level, tint, white,
+    BAR_COUNT, COMPACT_GAP, COMPACT_ITEM_GAP, COMPACT_PAD, FOOTER_H, GREEN, Hud, INDIGO, IconImage,
+    Island, MENU_MAX_LIST_H, MENU_PAD, MENU_ROW_H, MENU_SEP_H, MENU_TITLE_H, MediaAction,
+    MediaLayout, Menu, NOTE_GAP, NOTE_H, NOTES_BOTTOM, NOTES_HEADER_H, Note, PANEL_CLOCK_H,
+    PANEL_HEADER_H, PANEL_MEDIA_H, PANEL_NOTES, PANEL_W, RED, TOAST_ACTIONS_H, TOAST_H, View,
+    format_time, hud_texts, menu_level, tint, white,
 };
 use crate::config::IdleStyle;
 use crate::icons;
@@ -227,20 +227,28 @@ impl Island {
             }
             right = right.child(rex);
         }
-        if self.unread > 0 {
-            right = right.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(3.0))
-                    .child(glyph(13.0, 12.0, icons::bell, white(0.9)))
-                    .child(text(
-                        self.unread.to_string(),
-                        12.0,
-                        FontWeight::SEMIBOLD,
-                        white(0.9),
-                    )),
-            );
+        // The moon replaces the bell while Do Not Disturb is on, and shows
+        // even with nothing unread so the mode is never forgotten.
+        if self.unread > 0 || self.dnd {
+            let (icon, color): (Glyph, Hsla) = if self.dnd {
+                (icons::moon, tint(INDIGO, 1.0))
+            } else {
+                (icons::bell, white(0.9))
+            };
+            let mut bell = div()
+                .flex()
+                .items_center()
+                .gap(px(3.0))
+                .child(glyph(13.0, 12.0, icon, color));
+            if self.unread > 0 {
+                bell = bell.child(text(
+                    self.unread.to_string(),
+                    12.0,
+                    FontWeight::SEMIBOLD,
+                    white(0.9),
+                ));
+            }
+            right = right.child(bell);
         }
 
         div()
@@ -830,6 +838,21 @@ impl Island {
                     .child(glyph(7.0, 7.0, icons::dot, color))
                     .child(text("Rex", 12.0, FontWeight::SEMIBOLD, white(0.9)))
                     .child(text(detail, 12.0, FontWeight::MEDIUM, white(0.55))),
+            );
+        }
+        if self.cfg.notifications {
+            let (bg, hover, fg) = if self.dnd {
+                (tint(INDIGO, 1.0), tint(INDIGO, 0.85), white(1.0))
+            } else {
+                (white(0.12), white(0.2), white(0.7))
+            };
+            right = right.child(
+                Self::button(cx, "dnd", &[MouseButton::Left], |me, _, _| me.toggle_dnd())
+                    .size(px(34.0))
+                    .rounded(px(17.0))
+                    .bg(bg)
+                    .hover(move |s| s.bg(hover))
+                    .child(glyph(34.0, 16.0, icons::moon, fg)),
             );
         }
         right = right.child(
