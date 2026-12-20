@@ -4,7 +4,7 @@ use gpui::prelude::*;
 use gpui::{Context, Div, FontWeight, MouseButton, Stateful, div, px};
 
 use crate::icons;
-use crate::island::{GREEN, Island, MENU_ROW_H, Menu, glyph, text, tint, white};
+use crate::island::{FOOTER_BUTTON, GREEN, Island, MENU_ROW_H, Menu, glyph, text, tint, white};
 
 impl Island {
     /// The footer button that opens the sink menu.
@@ -12,12 +12,12 @@ impl Island {
         Self::button(cx, "sinks", &[MouseButton::Left], |me, _, _| {
             me.menu = Some(Menu::Sinks);
         })
-        .size(px(34.0))
-        .rounded(px(17.0))
+        .size(px(FOOTER_BUTTON))
+        .rounded(px(FOOTER_BUTTON / 2.0))
         .bg(white(0.12))
         .hover(|s| s.bg(white(0.2)))
         .child(glyph(
-            34.0,
+            FOOTER_BUTTON,
             17.0,
             |w, c, s, col| icons::speaker(w, c, s, 0.5, false, col),
             white(0.7),

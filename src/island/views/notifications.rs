@@ -5,8 +5,8 @@ use gpui::{AnyElement, Context, Div, FontWeight, MouseButton, Stateful, div, px}
 
 use crate::icons;
 use crate::island::{
-    INDIGO, Island, NOTE_GAP, NOTE_H, NOTES_BOTTOM, NOTES_HEADER_H, Note, PANEL_NOTES, RED,
-    TOAST_ACTIONS_H, TOAST_H, glyph, icon_element, text, tint, white,
+    FOOTER_BUTTON, INDIGO, Island, NOTE_GAP, NOTE_H, NOTES_BOTTOM, NOTES_HEADER_H, Note,
+    PANEL_NOTES, RED, TOAST_ACTIONS_H, TOAST_H, glyph, icon_element, text, tint, white,
 };
 
 /// `now`, `5m`, `3h` or `2d`.
@@ -228,11 +228,11 @@ impl Island {
             (white(0.12), white(0.2), white(0.7))
         };
         Self::button(cx, "dnd", &[MouseButton::Left], |me, _, _| me.toggle_dnd())
-            .size(px(34.0))
-            .rounded(px(17.0))
+            .size(px(FOOTER_BUTTON))
+            .rounded(px(FOOTER_BUTTON / 2.0))
             .bg(bg)
             .hover(move |s| s.bg(hover))
-            .child(glyph(34.0, 16.0, icons::moon, fg))
+            .child(glyph(FOOTER_BUTTON, 16.0, icons::moon, fg))
     }
 }
 

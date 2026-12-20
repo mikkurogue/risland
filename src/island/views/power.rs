@@ -5,7 +5,7 @@ use gpui::{Context, Div, FontWeight, MouseButton, Stateful, div, px};
 
 use crate::event::PowerAction;
 use crate::icons;
-use crate::island::{Island, MENU_ROW_H, RED, glyph, text, tint, white};
+use crate::island::{FOOTER_BUTTON, Island, MENU_ROW_H, RED, glyph, text, tint, white};
 
 impl Island {
     /// The footer button that opens the power menu.
@@ -13,11 +13,11 @@ impl Island {
         Self::button(cx, "power", &[MouseButton::Left], |me, _, _| {
             me.open_power_menu()
         })
-        .size(px(34.0))
-        .rounded(px(17.0))
+        .size(px(FOOTER_BUTTON))
+        .rounded(px(FOOTER_BUTTON / 2.0))
         .bg(white(0.12))
         .hover(|s| s.bg(tint(RED, 0.85)))
-        .child(glyph(34.0, 16.0, icons::power, white(1.0)))
+        .child(glyph(FOOTER_BUTTON, 16.0, icons::power, white(1.0)))
     }
 
     /// The power menu's rows: "Loading…" until the actions are read.

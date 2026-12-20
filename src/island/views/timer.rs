@@ -4,15 +4,21 @@ use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, Context, Div, FontWeight, Hsla, MouseButton, ScrollEvent, Stateful, div, px,
+    AnyElement, Context, Div, FontWeight, Hsla, MouseButton, ScrollEvent, Stateful, Window, div, px,
 };
 
 use crate::icons;
 use crate::island::{
-    GREEN, Island, MENU_PAD, Menu, ORANGE, PICKER_H, PICKER_ROW_H, RECENT_ROW_H, RECENTS_HEADER_H,
-    TIMER_BUTTON_H, TIMER_CLOCK_H, TIMER_GAP, glyph, text, tint, white,
+    FOOTER_BUTTON, GREEN, Island, MENU_PAD, Menu, ORANGE, PICKER_H, PICKER_ROW_H, RECENT_ROW_H,
+    RECENTS_HEADER_H, TIMER_BUTTON_H, TIMER_CLOCK_H, TIMER_GAP, glyph, text, tint, white,
 };
 use crate::timer;
+
+/// The footer's timer button while a timer runs: icon and time left.
+const TIMER_PILL_PL: f32 = 10.0;
+const TIMER_PILL_PR: f32 = 12.0;
+const TIMER_PILL_GAP: f32 = 5.0;
+const TIMER_PILL_ICON: f32 = 16.0;
 
 impl Island {
     /// A pill-shaped text button for the timer.
@@ -301,26 +307,48 @@ impl Island {
         let open = Self::button(cx, "timer", &[MouseButton::Left], |me, _, _| {
             me.menu = Some(Menu::Timer);
         })
-        .h(px(34.0))
-        .rounded(px(17.0))
+        .h(px(FOOTER_BUTTON))
+        .rounded(px(FOOTER_BUTTON / 2.0))
         .flex()
         .items_center()
         .justify_center();
         match self.timer_text() {
             // A running timer shows its time left on the button.
             Some(left) => open
-                .gap(px(5.0))
-                .pl(px(10.0))
-                .pr(px(12.0))
+                .gap(px(TIMER_PILL_GAP))
+                .pl(px(TIMER_PILL_PL))
+                .pr(px(TIMER_PILL_PR))
                 .bg(tint(ORANGE, 0.22))
                 .hover(|s| s.bg(tint(ORANGE, 0.32)))
-                .child(glyph(16.0, 15.0, icons::timer, tint(ORANGE, 1.0)))
+                .child(glyph(
+                    TIMER_PILL_ICON,
+                    15.0,
+                    icons::timer,
+                    tint(ORANGE, 1.0),
+                ))
                 .child(text(left, 13.0, FontWeight::SEMIBOLD, tint(ORANGE, 1.0))),
             None => open
-                .w(px(34.0))
+                .w(px(FOOTER_BUTTON))
                 .bg(white(0.12))
                 .hover(|s| s.bg(white(0.2)))
-                .child(glyph(34.0, 17.0, icons::timer, white(0.7))),
+                .child(glyph(FOOTER_BUTTON, 17.0, icons::timer, white(0.7))),
         }
+    }
+
+    /// The width of `timer_footer_button`. Digits are measured as zeros so
+    /// the panel does not twitch as the time counts down.
+    pub(super) fn timer_footer_button_w(&self, window: &Window) -> f32 {
+        let Some(left) = self.timer_text() else {
+            return FOOTER_BUTTON;
+        };
+        let zeros: String = left
+            .chars()
+            .map(|c| if c.is_ascii_digit() { '0' } else { c })
+            .collect();
+        TIMER_PILL_PL
+            + TIMER_PILL_ICON
+            + TIMER_PILL_GAP
+            + self.text_width(window, &zeros, 13.0, FontWeight::SEMIBOLD)
+            + TIMER_PILL_PR
     }
 }

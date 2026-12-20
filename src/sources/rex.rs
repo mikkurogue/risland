@@ -1,6 +1,5 @@
-//! Rex server status: online or not, its sessions and connected clients.
-//! Polled with the `rex` CLI, the same query the Waybar module uses. The
-//! probe never starts a server and leaves its own connection out of the count.
+//! Rex server status: online or not, and its sessions.
+//! Polled with the `rex` CLI. The probe never starts a server.
 
 use std::io::Read;
 use std::process::{Command, Stdio};
@@ -15,8 +14,7 @@ use crate::event::{Event, RexStatus};
 
 const INTERVAL: Duration = Duration::from_secs(10);
 const TIMEOUT: Duration = Duration::from_secs(4);
-const QUERY: &str = "return { sessions = rex.call(\"session.list\"), \
-                     clients = rex.call(\"client.list\") }";
+const QUERY: &str = "return { sessions = rex.call(\"session.list\") }";
 
 /// Starts polling if the `rex` CLI is installed; otherwise does nothing.
 pub fn start(tx: Sender<Event>) -> bool {
@@ -55,7 +53,6 @@ fn probe() -> Option<RexStatus> {
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
-    let pid = child.id();
     // Read on another thread so a full pipe cannot stall the child while we wait.
     let mut stdout = child.stdout.take()?;
     let (out_tx, out_rx) = mpsc::channel();
@@ -68,10 +65,10 @@ fn probe() -> Option<RexStatus> {
         let _ = child.kill();
     }
     let _ = child.wait();
-    parse(&serde_json::from_str(&out.ok()?.ok()?).ok()?, pid)
+    parse(&serde_json::from_str(&out.ok()?.ok()?).ok()?)
 }
 
-fn parse(data: &Value, own_pid: u32) -> Option<RexStatus> {
+fn parse(data: &Value) -> Option<RexStatus> {
     let sessions = data.get("sessions")?["sessions"]
         .as_array()
         .into_iter()
@@ -84,22 +81,7 @@ fn parse(data: &Value, own_pid: u32) -> Option<RexStatus> {
                 .to_owned()
         })
         .collect();
-    let clients = data.get("clients")?["clients"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|c| c["connection_state"].as_str() == Some("connected"))
-        .filter(|c| c["principal"]["pid"].as_u64() != Some(u64::from(own_pid)))
-        .map(|c| {
-            let info = &c["info"];
-            info["label"]
-                .as_str()
-                .or_else(|| info["name"].as_str())
-                .unwrap_or("?")
-                .to_owned()
-        })
-        .collect();
-    Some(RexStatus { sessions, clients })
+    Some(RexStatus { sessions })
 }
 
 #[cfg(test)]
@@ -109,29 +91,23 @@ mod tests {
     use super::parse;
 
     #[test]
-    fn parses_and_drops_the_probe() {
+    fn parses_sessions() {
         let data = json!({
-            "sessions": {"sessions": [{"label": "main", "session_id": "session:1"}]},
-            "clients": {"clients": [
-                {"connection_state": "connected", "info": {"label": "laptop", "name": "Rex"},
-                 "principal": {"kind": "tailscale"}},
-                {"connection_state": "connected", "info": {"name": "rex"},
-                 "principal": {"pid": 42}},
-                {"connection_state": "disconnected", "info": {"label": "gone"},
-                 "principal": {}},
+            "sessions": {"sessions": [
+                {"label": "main", "session_id": "session:1"},
+                {"session_id": "session:2"},
             ]},
         });
-        let status = parse(&data, 42).expect("valid reply");
-        assert_eq!(status.sessions, vec!["main".to_owned()], "sessions");
+        let status = parse(&data).expect("valid reply");
         assert_eq!(
-            status.clients,
-            vec!["laptop".to_owned()],
-            "only other live clients"
+            status.sessions,
+            vec!["main".to_owned(), "session:2".to_owned()],
+            "labels, else ids"
         );
     }
 
     #[test]
     fn rejects_replies_without_lists() {
-        assert!(parse(&json!({"error": "nope"}), 1).is_none(), "error reply");
+        assert!(parse(&json!({"error": "nope"})).is_none(), "error reply");
     }
 }

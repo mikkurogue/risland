@@ -8,8 +8,8 @@ use gpui::{
 
 use crate::icons;
 use crate::island::{
-    BAR_COUNT, Island, MediaAction, MediaLayout, PANEL_MEDIA_H, PANEL_W, format_time, glyph, text,
-    tint, white,
+    BAR_COUNT, Island, MediaAction, MediaLayout, PANEL_MEDIA_H, format_time, glyph, text, tint,
+    white,
 };
 
 impl Island {
@@ -67,7 +67,7 @@ impl Island {
         let Some(media) = &self.media else {
             return div().into_any_element();
         };
-        let l = MediaLayout::new(PANEL_W);
+        let l = MediaLayout::new(self.panel_w);
         let at = |x: f32, y: f32| div().absolute().left(px(x)).top(px(y));
 
         let mut root = div()

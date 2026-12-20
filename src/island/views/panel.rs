@@ -2,12 +2,18 @@
 //! footer.
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Div, FontWeight, canvas, div, px};
+use gpui::{AnyElement, Context, Div, FontWeight, Window, canvas, div, px};
 
 use crate::icons;
 use crate::island::{
-    FOOTER_H, GREEN, Island, PANEL_CLOCK_H, PANEL_HEADER_H, RED, glyph, text, tint, white,
+    FOOTER_BUTTON, FOOTER_GAP, FOOTER_H, FOOTER_PAD, GREEN, Island, PANEL_CLOCK_H, PANEL_HEADER_H,
+    RED, glyph, text, tint, white,
 };
+
+/// The Rex chip: padding, the gap between its parts and its status dot.
+const REX_CHIP_PAD: f32 = 10.0;
+const REX_CHIP_GAP: f32 = 6.0;
+const REX_DOT: f32 = 7.0;
 
 impl Island {
     pub(super) fn panel_view(&self, cx: &Context<Self>) -> AnyElement {
@@ -109,33 +115,66 @@ impl Island {
         )
     }
 
+    /// The footer's width with everything in it, as `footer` lays it out.
+    pub(in crate::island) fn footer_w(&self, window: &Window) -> f32 {
+        let mut items = Vec::new();
+        if let Some(status) = self.shown_rex() {
+            let mut chip = 2.0 * REX_CHIP_PAD
+                + REX_DOT
+                + REX_CHIP_GAP
+                + self.text_width(window, "Rex", 12.0, FontWeight::SEMIBOLD);
+            if status.is_none() {
+                chip += REX_CHIP_GAP + self.text_width(window, "offline", 12.0, FontWeight::MEDIUM);
+            }
+            items.push(chip);
+        }
+        if self.cfg.timer {
+            items.push(self.timer_footer_button_w(window));
+        }
+        if self.cfg.sink_switching {
+            items.push(FOOTER_BUTTON);
+        }
+        if self.cfg.notifications {
+            items.push(FOOTER_BUTTON);
+        }
+        items.push(FOOTER_BUTTON); // power
+        let tray = self.tray_icons_w();
+        if tray > 0.0 {
+            items.push(tray);
+        }
+        let gaps = (items.len() - 1) as f32 * FOOTER_GAP;
+        2.0 * FOOTER_PAD + items.iter().sum::<f32>() + gaps
+    }
+
     /// Tray icons, Rex status and each feature's button.
     fn footer(&self, cx: &Context<Self>) -> AnyElement {
         let tray = self.tray_icons(cx);
 
-        let mut right = div().flex().items_center().gap(px(10.0)).flex_shrink_0();
+        let mut right = div()
+            .flex()
+            .items_center()
+            .gap(px(FOOTER_GAP))
+            .flex_shrink_0();
         if let Some(status) = self.shown_rex() {
-            let (color, detail) = match status {
-                Some(s) => {
-                    let n = s.clients.len();
-                    let plural = if n == 1 { "client" } else { "clients" };
-                    (tint(GREEN, 1.0), format!("{n} {plural}"))
-                }
-                None => (tint(RED, 0.9), "offline".to_owned()),
+            let color = if status.is_some() {
+                tint(GREEN, 1.0)
+            } else {
+                tint(RED, 0.9)
             };
-            right = right.child(
-                div()
-                    .h(px(28.0))
-                    .px(px(10.0))
-                    .rounded(px(14.0))
-                    .bg(white(0.08))
-                    .flex()
-                    .items_center()
-                    .gap(px(6.0))
-                    .child(glyph(7.0, 7.0, icons::dot, color))
-                    .child(text("Rex", 12.0, FontWeight::SEMIBOLD, white(0.9)))
-                    .child(text(detail, 12.0, FontWeight::MEDIUM, white(0.55))),
-            );
+            let mut chip = div()
+                .h(px(28.0))
+                .px(px(REX_CHIP_PAD))
+                .rounded(px(14.0))
+                .bg(white(0.08))
+                .flex()
+                .items_center()
+                .gap(px(REX_CHIP_GAP))
+                .child(glyph(REX_DOT, REX_DOT, icons::dot, color))
+                .child(text("Rex", 12.0, FontWeight::SEMIBOLD, white(0.9)));
+            if status.is_none() {
+                chip = chip.child(text("offline", 12.0, FontWeight::MEDIUM, white(0.55)));
+            }
+            right = right.child(chip);
         }
         if self.cfg.timer {
             right = right.child(self.timer_footer_button(cx));
@@ -154,9 +193,8 @@ impl Island {
             .flex()
             .items_center()
             .justify_between()
-            .gap(px(10.0))
-            .pl(px(14.0))
-            .pr(px(14.0))
+            .gap(px(FOOTER_GAP))
+            .px(px(FOOTER_PAD))
             .child(tray)
             .child(right)
             .into_any_element()

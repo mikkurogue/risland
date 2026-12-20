@@ -50,7 +50,10 @@ const COMPACT_ITEM_GAP: f32 = 8.0;
 const PRIVACY_ICON: f32 = 12.0;
 const PRIVACY_ICON_GAP: f32 = 4.0;
 
+/// The panel's narrowest width; it grows to fit its footer and privacy row,
+/// up to `PANEL_MAX_W`.
 const PANEL_W: f32 = 420.0;
+const PANEL_MAX_W: f32 = 600.0;
 const PANEL_R: f32 = 36.0;
 const PANEL_MEDIA_H: f32 = 176.0;
 const PANEL_CLOCK_H: f32 = 104.0;
@@ -62,6 +65,11 @@ const NOTE_GAP: f32 = 6.0;
 const NOTES_BOTTOM: f32 = 8.0;
 const PANEL_NOTES: usize = 3;
 const FOOTER_H: f32 = 56.0;
+/// Padding at the footer's ends, and the gap between its items.
+const FOOTER_PAD: f32 = 14.0;
+const FOOTER_GAP: f32 = 10.0;
+/// A round footer button.
+const FOOTER_BUTTON: f32 = 34.0;
 /// The row naming the apps that use the microphone, camera or screen.
 const PRIVACY_H: f32 = 38.0;
 
@@ -93,7 +101,7 @@ const TIMER_DONE_H: f32 = 64.0;
 
 /// Room around the island for its drop shadow.
 const SHADOW_PAD: f32 = 28.0;
-const MAX_W: f32 = PANEL_W;
+const MAX_W: f32 = PANEL_MAX_W;
 const MAX_H: f32 = PANEL_HEADER_H
     + PANEL_MEDIA_H
     + PRIVACY_H
@@ -390,6 +398,8 @@ pub struct Island {
     last_frame: Option<Instant>,
     applied_input: Option<Option<[i32; 4]>>,
     compact: Compact,
+    /// The panel's width, measured each frame to fit its contents.
+    panel_w: f32,
     /// Where the content's top-left corner sits inside the island.
     content_origin: (f32, f32),
 
@@ -534,6 +544,7 @@ impl Island {
             last_frame: None,
             applied_input: None,
             compact: Compact::default(),
+            panel_w: PANEL_W,
             content_origin: (0.0, 0.0),
             hovered: false,
             expanded: false,
@@ -1090,7 +1101,15 @@ impl Island {
         if hovered {
             self.collapse_serial += 1;
         } else if self.expanded {
-            self.schedule_collapse(COLLAPSE_DELAY, cx);
+            // A menu is smaller than the panel that opened it, so the
+            // pointer is often left outside it: only the idle timeout
+            // closes a menu.
+            let delay = if self.menu.is_some() {
+                EXPANDED_IDLE_TIMEOUT
+            } else {
+                COLLAPSE_DELAY
+            };
+            self.schedule_collapse(delay, cx);
         }
         cx.notify();
     }
@@ -1399,7 +1418,7 @@ impl Island {
                 (TOAST_W, TOAST_H + extra, TOAST_R)
             }
             View::Panel => (
-                PANEL_W,
+                self.panel_w,
                 self.panel_top_h() + self.panel_privacy_h() + self.panel_notes_h() + FOOTER_H,
                 PANEL_R,
             ),
@@ -1432,6 +1451,18 @@ impl Island {
         f32::from(line.width)
     }
 
+    /// The panel's width: wide enough for the footer and the privacy row.
+    fn measure_panel(&self, window: &Window) -> f32 {
+        let privacy = if self.privacy_shown() {
+            self.privacy_row_w(window)
+        } else {
+            0.0
+        };
+        self.footer_w(window)
+            .max(privacy)
+            .clamp(PANEL_W, PANEL_MAX_W)
+    }
+
     /// Measures the compact island's parts with the current data.
     fn measure_compact(&self, window: &Window) -> Compact {
         let icon_and_text = |icon: f32, gap: f32, text: &str| {
@@ -1452,13 +1483,7 @@ impl Island {
             }),
             clock: self.text_width(window, &clock, 13.0, FontWeight::SEMIBOLD),
             bars: if self.media.is_some() { 18.0 } else { 0.0 },
-            rex: match self.shown_rex() {
-                Some(Some(status)) if !status.clients.is_empty() => {
-                    icon_and_text(7.0, 4.0, &status.clients.len().to_string())
-                }
-                Some(_) => 7.0,
-                None => 0.0,
-            },
+            rex: if self.shown_rex().is_some() { 7.0 } else { 0.0 },
             bell: if self.unread > 0 {
                 icon_and_text(13.0, 3.0, &self.unread.to_string())
             } else if self.dnd {
@@ -1510,6 +1535,7 @@ impl Island {
         self.last_frame = Some(now);
 
         self.compact = self.measure_compact(window);
+        self.panel_w = self.measure_panel(window);
         let target = self.target_view();
         let (w, h, r) = self.target_size(target, window);
         self.width.set_target(f64::from(w));

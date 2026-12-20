@@ -82,21 +82,7 @@ impl Island {
             } else {
                 tint(RED, 0.9)
             };
-            let mut rex =
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(4.0))
-                    .child(glyph(7.0, 7.0, icons::dot, color));
-            if let Some(status) = status.as_ref().filter(|s| !s.clients.is_empty()) {
-                rex = rex.child(text(
-                    status.clients.len().to_string(),
-                    12.0,
-                    FontWeight::SEMIBOLD,
-                    white(0.9),
-                ));
-            }
-            right = right.child(rex);
+            right = right.child(glyph(7.0, 7.0, icons::dot, color));
         }
         // The moon replaces the bell while Do Not Disturb is on, and shows
         // even with nothing unread so the mode is never forgotten.

@@ -6,24 +6,39 @@ use gpui::{Context, Div, FontWeight, MouseButton, Stateful, div, px};
 use crate::event::MenuEntry;
 use crate::icons;
 use crate::island::{
-    Island, MENU_ROW_H, MENU_SEP_H, RED, glyph, icon_element, menu_level, text, tint, white,
+    Island, MENU_ROW_H, MENU_SEP_H, RED, TrayEntry, glyph, icon_element, menu_level, text, tint,
+    white,
 };
 
+const TRAY_ICON: f32 = 32.0;
+const TRAY_GAP: f32 = 2.0;
+
 impl Island {
+    /// The tray items with an icon in the footer.
+    fn shown_tray_items(&self) -> impl Iterator<Item = &TrayEntry> {
+        self.tray_items
+            .iter()
+            .filter(|e| self.cfg.tray && !e.item.passive)
+    }
+
+    /// The width of `tray_icons`.
+    pub(super) fn tray_icons_w(&self) -> f32 {
+        let n = self.shown_tray_items().count() as f32;
+        if n == 0.0 {
+            return 0.0;
+        }
+        n * TRAY_ICON + (n - 1.0) * TRAY_GAP
+    }
+
     /// The footer's tray icons, which open their menus.
     pub(super) fn tray_icons(&self, cx: &Context<Self>) -> Div {
         let mut tray = div()
             .flex()
             .items_center()
-            .gap(px(2.0))
+            .gap(px(TRAY_GAP))
             .min_w_0()
             .overflow_hidden();
-        for (i, entry) in self
-            .tray_items
-            .iter()
-            .filter(|e| self.cfg.tray && !e.item.passive)
-            .enumerate()
-        {
+        for (i, entry) in self.shown_tray_items().enumerate() {
             let key = entry.item.key.clone();
             let mut button = Self::button(
                 cx,
@@ -31,7 +46,7 @@ impl Island {
                 &[MouseButton::Left, MouseButton::Middle, MouseButton::Right],
                 move |me, b, _| me.tray_click(&key, b),
             )
-            .size(px(32.0))
+            .size(px(TRAY_ICON))
             .flex_shrink_0()
             .rounded(px(10.0))
             .hover(|s| s.bg(white(0.12)))

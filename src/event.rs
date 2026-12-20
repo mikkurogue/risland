@@ -80,8 +80,6 @@ pub enum IconData {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RexStatus {
     pub sessions: Vec<String>,
-    /// Labels of the connected clients, the probe itself left out.
-    pub clients: Vec<String>,
 }
 
 /// A StatusNotifierItem in the tray.
