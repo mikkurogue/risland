@@ -217,10 +217,12 @@ pub enum Event {
         connected: bool,
         battery: Option<u8>,
     },
-    /// The config file changed to this; `font` is the family it resolves to.
+    /// The config file changed to this; `font` is the family it resolves
+    /// to, and `handles` reach the sources running under it.
     Config {
         cfg: Box<crate::config::Config>,
         font: String,
+        handles: crate::sources::Handles,
     },
     /// The config file changed but does not parse; the old config stays.
     ConfigError(String),

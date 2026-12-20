@@ -184,17 +184,17 @@ impl Island {
         };
 
         let mut left = group().justify_start();
-        if let Some(ws) = &self.workspace {
+        if let Some(ws) = self.shown_workspace() {
             left = left.child(
                 div()
                     .flex()
                     .items_center()
                     .gap(px(5.0))
                     .child(glyph(13.0, 12.0, icons::workspaces, white(0.55)))
-                    .child(text(ws.clone(), 12.0, FontWeight::SEMIBOLD, white(0.9))),
+                    .child(text(ws.to_owned(), 12.0, FontWeight::SEMIBOLD, white(0.9))),
             );
         }
-        if let Some((_, short)) = &self.layout {
+        if let Some((_, short)) = self.shown_layout() {
             left = left.child(
                 div()
                     .px(px(6.0))
@@ -223,7 +223,7 @@ impl Island {
         if self.media.is_some() {
             right = right.child(self.bars_element(18.0, 14.0));
         }
-        if let Some(status) = &self.rex {
+        if let Some(status) = self.shown_rex() {
             let color = if status.is_some() {
                 tint(GREEN, 1.0)
             } else {
@@ -546,7 +546,7 @@ impl Island {
         } else {
             root.child(self.clock_block())
         };
-        if self.privacy.any() {
+        if self.privacy_shown() {
             root = root.child(self.privacy_block());
         }
         if !self.notes.is_empty() {
@@ -895,7 +895,7 @@ impl Island {
         }
 
         let mut right = div().flex().items_center().gap(px(10.0)).flex_shrink_0();
-        if let Some(status) = self.rex.as_ref().filter(|_| self.rex_installed) {
+        if let Some(status) = self.shown_rex() {
             let (color, detail) = match status {
                 Some(s) => {
                     let n = s.clients.len();

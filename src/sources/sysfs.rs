@@ -3,6 +3,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::Duration;
 
@@ -148,7 +149,8 @@ impl Supplies {
     }
 }
 
-pub fn start_battery(tx: Sender<Event>, low_levels: Vec<u8>) {
+/// `low_levels` can change while it runs, when the config is reloaded.
+pub fn start_battery(tx: Sender<Event>, low_levels: Arc<Mutex<Vec<u8>>>) {
     let supplies = Supplies::find();
     if supplies.batteries.is_empty() {
         return;
@@ -172,7 +174,11 @@ pub fn start_battery(tx: Sender<Event>, low_levels: Vec<u8>) {
             thread::sleep(BATTERY_INTERVAL);
             let Some(now) = supplies.read() else { continue };
             if now != last {
-                let notice = power_notice(last, now, &low_levels);
+                let levels = low_levels
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .clone();
+                let notice = power_notice(last, now, &levels);
                 last = now;
                 if !send(&tx, now, notice) {
                     return;

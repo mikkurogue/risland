@@ -173,12 +173,13 @@ bluetooth = true              # announce Bluetooth devices connecting
 
 Unknown keys are an error, so typos do not pass silently.
 
-risland reloads the file when it changes. Most settings apply at once, and
-a short "Config · Reloaded" activity confirms it; a file that does not parse
-shows "Config error" and the old settings stay. A change to `output`,
-`layer`, `margin_top`, `height`, `reserve_space`, `ignore_exclusive_zones`,
-`notifications` or `low_battery_levels`, or turning on a feature that was off
-when risland started, restarts risland in place. A restart clears the
+risland reloads the file when it changes, and a short "Config · Reloaded"
+activity confirms it; a file that does not parse shows "Config error" and
+the old settings stay. Turning a feature on starts what it needs, and turning
+one off hides it; `notifications = false` also hands the daemon's name back
+for another daemon to take. Only `output`, `layer`, `margin_top`, `height`,
+`reserve_space` and `ignore_exclusive_zones` cannot change on a running
+surface: changing one restarts risland in place, which clears the
 notification history and a running timer.
 
 ### Multiple monitors

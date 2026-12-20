@@ -24,9 +24,7 @@ use gpui::{
 use crate::config::{Config, LayerKind};
 use crate::event::Event;
 use crate::island::{Island, Setup};
-use crate::sources::{
-    audio, bluetooth, compositor, mpris, notifications, privacy, rex, sysfs, tray,
-};
+use crate::sources::{Sources, audio, compositor};
 
 const USAGE: &str = "\
 Usage: risland [-c FILE]
@@ -138,45 +136,9 @@ fn find_display(cx: &App, name: &str) -> Option<DisplayId> {
 
 fn open(cx: &mut App, config: &Config, font: &SharedString, config_path: PathBuf) {
     let (tx, events) = async_channel::unbounded::<Event>();
-    reload::watch(config_path, config.clone(), tx.clone());
-    let player = if config.media {
-        mpris::start(tx.clone())
-    } else {
-        None
-    };
+    let sources = Sources::start(config, tx.clone());
+    let handles = sources.handles();
     let audio_backend = audio::Backend::detect();
-    if config.volume {
-        match audio_backend {
-            Some(backend) => audio::start(backend, tx.clone()),
-            None => eprintln!("risland: neither wpctl nor pactl found, volume disabled"),
-        }
-    }
-    if config.brightness {
-        sysfs::start_backlight(tx.clone());
-    }
-    // Battery state also feeds the expanded clock, so it is read even when
-    // battery activities are off.
-    sysfs::start_battery(tx.clone(), config.low_battery_levels.clone());
-    if config.workspaces || config.keyboard_layout {
-        compositor::start(tx.clone());
-    }
-    let rex_installed = config.rex && rex::start(tx.clone());
-    let tray = if config.tray {
-        tray::start(tx.clone())
-    } else {
-        None
-    };
-    if config.bluetooth {
-        bluetooth::start(tx.clone());
-    }
-    if config.privacy {
-        privacy::start(tx.clone());
-    }
-    let notifier = if config.notifications {
-        notifications::start(tx.clone())
-    } else {
-        None
-    };
 
     // One island per configured output that exists; with none, one island
     // where the compositor puts it.
@@ -256,11 +218,8 @@ fn open(cx: &mut App, config: &Config, font: &SharedString, config_path: PathBuf
             font: font.clone(),
             events: island_events,
             tx: tx.clone(),
-            mpris: player.clone(),
+            handles: handles.clone(),
             audio: audio_backend,
-            tray: tray.clone(),
-            notifier: notifier.clone(),
-            rex_installed,
             output,
             primary: i == 0,
         };
@@ -283,4 +242,5 @@ fn open(cx: &mut App, config: &Config, font: &SharedString, config_path: PathBuf
         }
     })
     .detach();
+    reload::watch(config_path, config.clone(), sources, tx);
 }

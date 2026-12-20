@@ -31,6 +31,8 @@ pub enum CloseReason {
 enum Signal {
     Closed(u32, u32),
     Action(u32, String),
+    /// Give up the daemon's name and close the connection.
+    Stop,
 }
 
 /// Tells clients what happened to their notifications.
@@ -48,6 +50,11 @@ impl Notifications {
     pub fn invoke(&self, id: u32, key: &str) {
         let _ = self.signals.send(Signal::Action(id, key.to_owned()));
         self.closed(id, CloseReason::Dismissed);
+    }
+
+    /// Stops being the notification daemon, so another one can take over.
+    pub fn stop(&self) {
+        let _ = self.signals.send(Signal::Stop);
     }
 }
 
@@ -203,6 +210,13 @@ fn emit_signals(conn: &Connection, rx: &mpsc::Receiver<Signal>) {
                 "ActionInvoked",
                 &(id, key.as_str()),
             ),
+            Signal::Stop => {
+                if let Err(e) = conn.release_name(NAME) {
+                    eprintln!("risland: cannot release {NAME}: {e}");
+                }
+                // Returning drops the connection, and the server with it.
+                return;
+            }
         };
         if let Err(e) = result {
             eprintln!("risland: notification signal failed: {e}");
