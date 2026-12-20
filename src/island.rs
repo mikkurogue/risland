@@ -162,6 +162,8 @@ enum Hud {
         connected: bool,
         battery: Option<u8>,
     },
+    /// The config was reloaded, or failed to parse with this error.
+    Config(Option<String>),
 }
 
 /// Which content is drawn. Changing it cross-fades the content.
@@ -620,7 +622,7 @@ impl Island {
                     _ => {}
                 }
             }
-            Event::Rex(status) => self.rex = Some(status),
+            Event::Rex(status) if self.cfg.rex => self.rex = Some(status),
             Event::Tray(items) => self.set_tray(items),
             Event::TrayMenu {
                 key,
@@ -651,7 +653,13 @@ impl Island {
             Event::NotificationClosed(id) => self.drop_note(id),
             Event::NotesSeen => self.unread = 0,
             Event::Dnd(on) => self.dnd = on,
-            Event::Privacy(privacy) => self.privacy = privacy,
+            Event::Privacy(privacy) if self.cfg.privacy => self.privacy = privacy,
+            Event::Config { cfg, font } => self.apply_config(*cfg, font, cx),
+            Event::ConfigError(e) => {
+                // The first line names the problem; the rest quotes the file.
+                let line = e.lines().next().unwrap_or_default().to_owned();
+                self.show_hud(Hud::Config(Some(line)), cx);
+            }
             Event::Bluetooth {
                 name,
                 connected,
@@ -677,7 +685,9 @@ impl Island {
             | Event::Brightness { .. }
             | Event::Workspace { .. }
             | Event::KeyboardLayout { .. }
-            | Event::Bluetooth { .. } => {}
+            | Event::Bluetooth { .. }
+            | Event::Rex(_)
+            | Event::Privacy(_) => {}
         }
         cx.notify();
     }
@@ -748,7 +758,14 @@ impl Island {
                 self.unread += 1;
             }
         }
-        // Forget the oldest once the history is full.
+        self.trim_notes();
+        if !self.expanded && popup {
+            self.show_toast(id, timeout, cx);
+        }
+    }
+
+    /// Forgets the oldest notifications past `notification_history`.
+    fn trim_notes(&mut self) {
         let keep = self.cfg.notification_history.max(1);
         while self.notes.len() > keep {
             if let Some(old) = self.notes.pop() {
@@ -760,9 +777,39 @@ impl Island {
             }
         }
         self.unread = self.unread.min(self.notes.len());
-        if !self.expanded && popup {
-            self.show_toast(id, timeout, cx);
+    }
+
+    /// Takes a reloaded config, and clears whatever it turned off.
+    fn apply_config(&mut self, cfg: Config, font: String, cx: &mut Context<Self>) {
+        let old = std::mem::replace(&mut self.cfg, cfg);
+        self.font = font.into();
+        if self.cfg.dnd != old.dnd {
+            self.dnd = self.cfg.dnd;
         }
+        if !self.cfg.media {
+            self.set_media(None);
+        }
+        if !self.cfg.workspaces {
+            self.workspace = None;
+        }
+        if !self.cfg.keyboard_layout {
+            self.layout = None;
+        }
+        if !self.cfg.rex {
+            self.rex = None;
+        }
+        if !self.cfg.privacy {
+            self.privacy = Privacy::default();
+        }
+        if !self.cfg.timer {
+            self.timer = None;
+            self.timer_serial += 1;
+            if matches!(self.menu, Some(Menu::Timer)) {
+                self.menu = None;
+            }
+        }
+        self.trim_notes();
+        self.show_hud(Hud::Config(None), cx);
     }
 
     /// Closes a notification here and on every other island. `reason` is told
@@ -944,15 +991,18 @@ impl Island {
         }
     }
 
-    fn show_toast(&mut self, id: u32, timeout: Option<Duration>, cx: &mut Context<Self>) {
+    fn show_toast(&mut self, id: u32, requested: Option<Duration>, cx: &mut Context<Self>) {
         self.toast = Some(id);
         self.toast_serial += 1;
-        if let Some(timeout) = timeout {
-            self.schedule_toast_end(timeout, cx);
-        }
+        let (life, max) = toast_lifetime(&self.cfg, requested);
+        self.schedule_toast_end(life, Instant::now() + max, cx);
     }
 
-    fn schedule_toast_end(&mut self, delay: Duration, cx: &mut Context<Self>) {
+    /// Hides the popup after `delay`, or later while the pointer is on it,
+    /// but never after `deadline`. The deadline matters with several islands:
+    /// one can miss the pointer leaving it for another output, and would
+    /// otherwise keep its popup forever.
+    fn schedule_toast_end(&mut self, delay: Duration, deadline: Instant, cx: &mut Context<Self>) {
         let serial = self.toast_serial;
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(delay).await;
@@ -960,8 +1010,9 @@ impl Island {
                 if me.toast_serial != serial {
                     return;
                 }
-                if me.hovered {
-                    me.schedule_toast_end(TOAST_HOVER_RECHECK, cx);
+                let left = deadline.saturating_duration_since(Instant::now());
+                if me.hovered && !left.is_zero() {
+                    me.schedule_toast_end(TOAST_HOVER_RECHECK.min(left), deadline, cx);
                 } else {
                     me.toast = None;
                     cx.notify();
@@ -1621,6 +1672,14 @@ impl Render for Island {
     }
 }
 
+/// How long a popup stays, and the most it may stay under the pointer. The
+/// sender's own time counts when it gives one, within the maximum.
+fn toast_lifetime(cfg: &Config, requested: Option<Duration>) -> (Duration, Duration) {
+    let max = Duration::from_millis(cfg.notification_max_ms);
+    let fallback = Duration::from_millis(cfg.notification_timeout_ms);
+    (requested.unwrap_or(fallback).min(max), max)
+}
+
 /// The dim label and the bright value of a text activity.
 fn hud_texts(hud: &Hud) -> (String, String) {
     match hud {
@@ -1644,6 +1703,8 @@ fn hud_texts(hud: &Hud) -> (String, String) {
             };
             (label.into(), value)
         }
+        Hud::Config(None) => ("Config".into(), "Reloaded".into()),
+        Hud::Config(Some(e)) => ("Config error".into(), e.clone()),
         Hud::Volume { percent, .. } | Hud::Brightness(percent) => {
             (String::new(), format!("{percent}%"))
         }
@@ -1663,7 +1724,10 @@ fn format_time(us: i64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Compact, Hud, MenuEntry, format_time, hud_texts, menu_level};
+    use std::time::Duration;
+
+    use super::{Compact, Hud, MenuEntry, format_time, hud_texts, menu_level, toast_lifetime};
+    use crate::config::Config;
 
     #[test]
     fn formats_times() {
@@ -1671,6 +1735,27 @@ mod tests {
         assert_eq!(format_time(65_000_000), "1:05", "minutes");
         assert_eq!(format_time(3_725_000_000), "1:02:05", "hours");
         assert_eq!(format_time(-5), "0:00", "negative");
+    }
+
+    #[test]
+    fn popups_always_end() {
+        let cfg = Config {
+            notification_timeout_ms: 5000,
+            notification_max_ms: 10000,
+            ..Config::default()
+        };
+        let secs = Duration::from_secs;
+        assert_eq!(toast_lifetime(&cfg, None), (secs(5), secs(10)), "default");
+        assert_eq!(
+            toast_lifetime(&cfg, Some(secs(2))),
+            (secs(2), secs(10)),
+            "the sender's time"
+        );
+        assert_eq!(
+            toast_lifetime(&cfg, Some(secs(60))),
+            (secs(10), secs(10)),
+            "capped"
+        );
     }
 
     #[test]

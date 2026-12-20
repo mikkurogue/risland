@@ -18,8 +18,6 @@ use crate::sources::dbus_value::{as_bool, as_bytes, as_i64, as_str, fields};
 
 const NAME: &str = "org.freedesktop.Notifications";
 const PATH: &str = "/org/freedesktop/Notifications";
-const DEFAULT_TIMEOUT: Duration = Duration::from_secs(5);
-const LOW_TIMEOUT: Duration = Duration::from_secs(3);
 /// Larger embedded images are ignored rather than uploaded.
 const MAX_IMAGE_PIXELS: i64 = 1024 * 1024;
 
@@ -105,13 +103,12 @@ impl Server {
             })
             .or_else(|| crate::icon_theme::lookup(&app_icon, &[]).map(IconData::File))
             .or_else(|| hint("icon_data").and_then(image_data));
-        let timeout = match expire_timeout {
-            0 => None,
-            t if t > 0 => Some(Duration::from_millis(u64::from(t.unsigned_abs()))),
-            _ if urgency == 2 => None,
-            _ if urgency == 0 => Some(LOW_TIMEOUT),
-            _ => Some(DEFAULT_TIMEOUT),
-        };
+        // 0 asks for "never" and -1 for the server's default; the island
+        // decides both, from the config.
+        let timeout = u64::try_from(expire_timeout)
+            .ok()
+            .filter(|&ms| ms > 0)
+            .map(Duration::from_millis);
         let notification = Notification {
             id,
             app_name,

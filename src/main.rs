@@ -5,6 +5,7 @@ mod event;
 mod icon_theme;
 mod icons;
 mod island;
+mod reload;
 mod sources;
 mod spring;
 mod timer;
@@ -90,7 +91,7 @@ fn main() -> ExitCode {
 
     let font = config.font.clone().unwrap_or_else(system_sans_font);
     let font = SharedString::from(font);
-    gpui_platform::application().run(move |cx: &mut App| open(cx, &config, &font));
+    gpui_platform::application().run(move |cx: &mut App| open(cx, &config, &font, path));
     ExitCode::SUCCESS
 }
 
@@ -135,8 +136,9 @@ fn find_display(cx: &App, name: &str) -> Option<DisplayId> {
         .map(|d| d.id())
 }
 
-fn open(cx: &mut App, config: &Config, font: &SharedString) {
+fn open(cx: &mut App, config: &Config, font: &SharedString, config_path: PathBuf) {
     let (tx, events) = async_channel::unbounded::<Event>();
+    reload::watch(config_path, config.clone(), tx.clone());
     let player = if config.media {
         mpris::start(tx.clone())
     } else {

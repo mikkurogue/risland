@@ -31,7 +31,7 @@ pub enum LayerKind {
     Overlay,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
     /// Output connector names such as `DP-1`: one island on each. Takes one
@@ -71,6 +71,12 @@ pub struct Config {
     pub notifications: bool,
     /// Notifications kept in the expanded panel's history.
     pub notification_history: usize,
+    /// How long a popup stays when its app does not say, or asks for it to
+    /// stay until dismissed.
+    pub notification_timeout_ms: u64,
+    /// No popup stays longer than this, even under the pointer. It stays in
+    /// the panel's history.
+    pub notification_max_ms: u64,
     /// Start with Do Not Disturb on: notifications go to the history without
     /// a popup, except critical ones. The panel has a button to toggle it.
     pub dnd: bool,
@@ -111,6 +117,8 @@ impl Default for Config {
             tray: true,
             notifications: true,
             notification_history: 20,
+            notification_timeout_ms: 5000,
+            notification_max_ms: 10000,
             dnd: false,
             timer: true,
             timer_sound: true,
@@ -158,7 +166,7 @@ impl Config {
         }
     }
 
-    fn parse(text: &str) -> Result<Self, String> {
+    pub fn parse(text: &str) -> Result<Self, String> {
         let cfg: Self = toml::from_str(text).map_err(|e| e.to_string())?;
         if cfg.reserve_space == Some(true) && cfg.ignore_exclusive_zones {
             return Err(
@@ -211,6 +219,8 @@ mod tests {
             tray = false
             notifications = false
             notification_history = 5
+            notification_timeout_ms = 3000
+            notification_max_ms = 8000
             dnd = true
             timer = false
             timer_sound = false
@@ -236,6 +246,11 @@ mod tests {
         assert_eq!(cfg.idle, IdleStyle::Hidden, "idle");
         assert_eq!(cfg.low_battery_levels, vec![15], "low battery levels");
         assert!(cfg.dnd, "dnd");
+        assert_eq!(
+            (cfg.notification_timeout_ms, cfg.notification_max_ms),
+            (3000, 8000),
+            "popup times"
+        );
         assert!(!cfg.timer && !cfg.timer_sound, "timer");
         assert!(!cfg.privacy, "privacy");
         assert!(!cfg.bluetooth, "bluetooth");

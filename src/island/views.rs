@@ -353,7 +353,7 @@ impl Island {
         let (label, value) = hud_texts(&hud);
         let color = match hud {
             Hud::Charging(_) => tint(GREEN, 1.0),
-            Hud::LowBattery(_) => tint(RED, 1.0),
+            Hud::LowBattery(_) | Hud::Config(Some(_)) => tint(RED, 1.0),
             _ => white(1.0),
         };
         let label_color = match hud {
@@ -380,6 +380,8 @@ impl Island {
                         };
                         icons::bluetooth(window, c, 18.0, color);
                     }
+                    Hud::Config(None) => icons::check(window, c, 18.0, tint(GREEN, 1.0)),
+                    Hud::Config(Some(_)) => icons::close(window, c, 16.0, tint(RED, 1.0)),
                     Hud::Volume { .. } | Hud::Brightness(_) => {}
                 }
             },
@@ -862,7 +864,7 @@ impl Island {
         for (i, entry) in self
             .tray_items
             .iter()
-            .filter(|e| !e.item.passive)
+            .filter(|e| self.cfg.tray && !e.item.passive)
             .enumerate()
         {
             let key = entry.item.key.clone();

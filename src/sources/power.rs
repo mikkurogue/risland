@@ -41,7 +41,7 @@ pub fn defaults() -> Vec<PowerAction> {
 }
 
 /// Where the menu's entries come from.
-#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct PowerConfig {
     /// A shell command whose output lists the actions.

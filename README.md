@@ -39,6 +39,12 @@ Only one notification daemon can run at a time. Stop swaync, mako or dunst
 before starting risland; otherwise risland waits and takes over when the other
 daemon exits. Click a popup to run its default action; right-click hides it.
 
+Popups always go away by themselves. An app's own display time is used when
+it gives one, otherwise `notification_timeout_ms`. A popup under the pointer
+stays a little longer, but never past `notification_max_ms`, critical ones
+included. A notification that has left the screen is still in the panel's
+history.
+
 The moon button in the panel turns on Do Not Disturb. New notifications then
 go straight to the panel's history without a popup; critical ones still pop
 up. While it is on, a moon replaces the bell in the compact island, and stays
@@ -152,6 +158,8 @@ rex = true                    # only takes effect when `rex` is installed
 tray = true
 notifications = true          # act as the notification daemon
 notification_history = 20
+notification_timeout_ms = 5000 # popups whose app sets no time, or asks to stay
+notification_max_ms = 10000   # no popup stays longer, even under the pointer
 dnd = false                   # start with Do Not Disturb on
 timer = true                  # countdown timer in the panel
 timer_sound = true            # play a sound when it runs out
@@ -164,6 +172,14 @@ bluetooth = true              # announce Bluetooth devices connecting
 ```
 
 Unknown keys are an error, so typos do not pass silently.
+
+risland reloads the file when it changes. Most settings apply at once, and
+a short "Config · Reloaded" activity confirms it; a file that does not parse
+shows "Config error" and the old settings stay. A change to `output`,
+`layer`, `margin_top`, `height`, `reserve_space`, `ignore_exclusive_zones`,
+`notifications` or `low_battery_levels`, or turning on a feature that was off
+when risland started, restarts risland in place. A restart clears the
+notification history and a running timer.
 
 ### Multiple monitors
 

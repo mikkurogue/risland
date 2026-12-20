@@ -124,7 +124,8 @@ pub struct Notification {
     pub actions: Vec<(String, String)>,
     /// 0 low, 1 normal, 2 critical.
     pub urgency: u8,
-    /// How long the popup stays; `None` keeps it until dismissed.
+    /// How long the sender wants the popup up; `None` when it left that to
+    /// the server or asked for it to stay.
     pub timeout: Option<Duration>,
     pub received: Instant,
 }
@@ -216,6 +217,13 @@ pub enum Event {
         connected: bool,
         battery: Option<u8>,
     },
+    /// The config file changed to this; `font` is the family it resolves to.
+    Config {
+        cfg: Box<crate::config::Config>,
+        font: String,
+    },
+    /// The config file changed but does not parse; the old config stays.
+    ConfigError(String),
 }
 
 #[cfg(test)]
