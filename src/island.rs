@@ -21,15 +21,15 @@ use gpui::{
 
 use crate::config::{Config, IdleStyle};
 use crate::event::{
-    ArtImage, Event, IconData, MediaInfo, MenuEntry, Notification, PowerAction, PowerNotice,
-    Privacy, RexStatus, TrayItem,
+    ArtImage, AudioSink, Event, IconData, MediaInfo, MenuEntry, Notification, PowerAction,
+    PowerNotice, Privacy, RexStatus, TrayItem,
 };
 use crate::icons;
 use crate::sources::audio::Backend as AudioBackend;
 use crate::sources::mpris::{Command, Mpris};
 use crate::sources::notifications::{CloseReason, Notifications};
 use crate::sources::tray::{Command as TrayCommand, Tray};
-use crate::sources::{Handles, art, power};
+use crate::sources::{Handles, art, audio_sink, power};
 use crate::spring::Spring;
 use crate::timer::{self, Timer};
 
@@ -312,6 +312,8 @@ enum Menu {
     },
     /// Setting, or watching, the timer.
     Timer,
+    /// Choosing the default audio sink.
+    Sinks,
 }
 
 /// Widths of the compact island's parts, measured each frame.
@@ -427,6 +429,10 @@ pub struct Island {
     timer_serial: u64,
     /// The current timer has run out and been announced.
     timer_rang: bool,
+    /// The available audio sinks, in the order the backend lists them.
+    sinks: Vec<AudioSink>,
+    /// The name of the default audio sink.
+    default_sink: Option<String>,
     privacy: Privacy,
 }
 
@@ -511,6 +517,8 @@ impl Island {
             output,
             primary,
             awaiting_tray_menu: false,
+            sinks: Vec::new(),
+            default_sink: None,
             width: shape(if hidden { h } else { CLOCK_W }),
             height: shape(h),
             radius: shape(h / 2.0),
@@ -676,6 +684,10 @@ impl Island {
                     cx,
                 );
             }
+            Event::AudioSinks { sinks, default } => {
+                self.sinks = sinks;
+                self.default_sink = default;
+            }
             Event::Timer { timer, recents } => {
                 self.timer = timer;
                 self.timer_recents = recents;
@@ -813,6 +825,11 @@ impl Island {
             if matches!(self.menu, Some(Menu::Timer)) {
                 self.menu = None;
             }
+        }
+        // The sinks are kept: the source only reports changes, so turning
+        // the feature back on shows them at once.
+        if !self.cfg.sink_switching && matches!(self.menu, Some(Menu::Sinks)) {
+            self.menu = None;
         }
         self.trim_notes();
         self.show_hud(Hud::Config(None), cx);
@@ -1209,7 +1226,9 @@ impl Island {
                 path.pop();
             }
             Some(Menu::Power { armed, .. }) if armed.is_some() => *armed = None,
-            Some(Menu::Power { .. } | Menu::Tray { .. } | Menu::Timer) | None => self.menu = None,
+            Some(Menu::Power { .. } | Menu::Tray { .. } | Menu::Timer | Menu::Sinks) | None => {
+                self.menu = None
+            }
         }
     }
 
@@ -1246,6 +1265,15 @@ impl Island {
                 } else {
                     path.push(index);
                 }
+            }
+            Some(Menu::Sinks) => {
+                let Some(sink) = self.sinks.get(index).cloned() else {
+                    return;
+                };
+                if let Some(backend) = self.audio {
+                    audio_sink::set_default(backend, &sink);
+                }
+                self.set_expanded(false, cx);
             }
             Some(Menu::Timer) | None => {}
         }
@@ -1329,6 +1357,7 @@ impl Island {
                 .map(|e| if e.separator { MENU_SEP_H } else { MENU_ROW_H })
                 .sum(),
             Some(Menu::Timer) => return self.timer_menu_h(),
+            Some(Menu::Sinks) => self.sinks.len().max(1) as f32 * MENU_ROW_H,
             None => 0.0,
         };
         rows.min(MENU_MAX_LIST_H)

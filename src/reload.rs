@@ -150,6 +150,9 @@ mod tests {
             "keyboard_layout = false",
             "notifications = false",
             "low_battery_levels = [15]",
+            "sink_switching = false",
+            "tray = false",
+            "timer = false",
             "dnd = true",
         ] {
             assert_eq!(restart_reason(&old, &parse(text)), None, "{text}");
@@ -159,6 +162,12 @@ mod tests {
             restart_reason(&off, &old),
             None,
             "turning on starts a source"
+        );
+        let sinks_off = parse("sink_switching = false");
+        assert_eq!(
+            restart_reason(&sinks_off, &old),
+            None,
+            "turning sink switching on starts a source"
         );
     }
 

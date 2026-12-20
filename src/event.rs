@@ -130,6 +130,17 @@ pub struct Notification {
     pub received: Instant,
 }
 
+/// An available audio output.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AudioSink {
+    /// The backend's numeric id (`wpctl`); also the pactl sink index.
+    pub id: String,
+    /// The stable node name, e.g. `alsa_output.usb-…`.
+    pub name: String,
+    /// The human-readable description shown in the sink menu.
+    pub description: String,
+}
+
 /// One entry of the power menu.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -216,6 +227,11 @@ pub enum Event {
         name: String,
         connected: bool,
         battery: Option<u8>,
+    },
+    /// The available audio sinks and the default one's name, if any.
+    AudioSinks {
+        sinks: Vec<AudioSink>,
+        default: Option<String>,
     },
     /// The config file changed to this; `font` is the family it resolves
     /// to, and `handles` reach the sources running under it.
