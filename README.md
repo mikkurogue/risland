@@ -96,7 +96,8 @@ Only one instance runs per Wayland session.
 these are the defaults:
 
 ```toml
-# output = "DP-1"             # connector name; unset uses the default output
+# output = ["DP-2", "DP-3"]   # one island per output; a single name works too;
+                              # unset uses the default output
 layer = "top"                 # background | bottom | top | overlay
 margin_top = 6
 ignore_exclusive_zones = false # true: sit over bars instead of below them
@@ -123,6 +124,16 @@ notification_history = 20
 ```
 
 Unknown keys are an error, so typos do not pass silently.
+
+### Multiple monitors
+
+`output` takes one connector name or a list, and each output in it gets its
+own island. Names come from `niri msg outputs` or `hyprctl monitors`. Every
+island shows the workspace active on its own output. Media, tray, Rex and
+notifications are shared: a notification pops up on every island, and
+dismissing it, or opening a panel to read it, does so on all of them. Names
+that match no output are skipped with a warning. If none match, one island
+opens where the compositor puts it, and it follows the focused workspace.
 
 ### Reserving space
 
