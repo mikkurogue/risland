@@ -1,0 +1,59 @@
+[package]
+name = "risland"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0.105"
+async-channel = "2.5.0"
+gpui = "0.3.0"
+gpui_platform = { version = "0.3.0", features = ["wayland"] }
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp"] }
+jiff = "0.2"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+toml = "1.2.3"
+ureq = "3.6.0"
+uuid = { version = "1.29.3", features = ["v5"] }
+zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+# "Accept flexible inputs": take &str, &[T], &Path, &T and Option<&T>
+# instead of &String, &Vec<T>, &PathBuf, &Box<T> and &Option<T>.
+ptr_arg = "deny"
+borrowed_box = "deny"
+ref_option = "deny"
+ref_option_ref = "deny"
+needless_pass_by_value = "warn"
+rc_buffer = "warn"
+
+# Imports: no glob imports (`use super::*` in test modules is still allowed).
+wildcard_imports = "warn"
+enum_glob_use = "warn"
+
+# Errors and panics: prefer `expect` over `unwrap`, and give assertions messages.
+unwrap_used = "forbid"
+panic_in_result_fn = "warn"
+missing_assert_message = "warn"
+
+# API conventions
+should_implement_trait = "warn"
+wrong_self_convention = "warn"
+new_without_default = "warn"
+len_without_is_empty = "warn"
+derivable_impls = "warn"
+fn_params_excessive_bools = "warn"
+
+# Clone only for real copies, never in place of borrowing.
+redundant_clone = "warn"
+implicit_clone = "warn"
+
+# Unsafe blocks need a `// SAFETY:` comment.
+undocumented_unsafe_blocks = "deny"
+
+[profile.release]
+lto = "thin"
+strip = true

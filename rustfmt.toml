@@ -1,0 +1,16 @@
+# Based on the Google Rust style guide
+# (https://google.github.io/styleguide/rustguide.html), stable options only.
+#
+# The guide also recommends `format_macro_matchers = true` and
+# `imports_granularity = "Module"`, which are still nightly-only. The guide
+# allows skipping options that aren't available on stable.
+
+edition = "2024"
+style_edition = "2024"
+
+max_width = 100
+hex_literal_case = "Lower"
+
+newline_style = "Unix"
+use_field_init_shorthand = true
+use_try_shorthand = true

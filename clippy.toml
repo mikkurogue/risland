@@ -1,0 +1,8 @@
+# Lints ptr_arg, ref_option and wrong_self_convention also apply to `pub` items.
+# This is an application crate, so there is no external API to keep stable.
+avoid-breaking-exported-api = false
+
+# The style guide allows panics as assertions in tests.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
