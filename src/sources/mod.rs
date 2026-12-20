@@ -7,6 +7,7 @@ pub mod dbus_value;
 pub mod mpris;
 pub mod notifications;
 pub mod power;
+pub mod privacy;
 pub mod rex;
 pub mod sysfs;
 pub mod tray;

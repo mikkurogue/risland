@@ -78,6 +78,8 @@ pub struct Config {
     pub timer: bool,
     /// Play a sound when the timer runs out.
     pub timer_sound: bool,
+    /// Show which apps use the microphone, a camera or a screen share.
+    pub privacy: bool,
     pub power: crate::sources::power::PowerConfig,
     /// Height of the compact island / bar in pixels.
     pub height: f32,
@@ -110,6 +112,7 @@ impl Default for Config {
             dnd: false,
             timer: true,
             timer_sound: true,
+            privacy: true,
             power: crate::sources::power::PowerConfig::default(),
             height: 36.0,
         }
@@ -208,6 +211,7 @@ mod tests {
             dnd = true
             timer = false
             timer_sound = false
+            privacy = false
 
             [power]
             actions = [
@@ -229,6 +233,7 @@ mod tests {
         assert_eq!(cfg.low_battery_levels, vec![15], "low battery levels");
         assert!(cfg.dnd, "dnd");
         assert!(!cfg.timer && !cfg.timer_sound, "timer");
+        assert!(!cfg.privacy, "privacy");
     }
 
     #[test]

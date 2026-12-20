@@ -22,8 +22,9 @@ use gpui::{
 use crate::config::{Config, IdleStyle};
 use crate::event::{
     ArtImage, Event, IconData, MediaInfo, MenuEntry, Notification, PowerAction, PowerNotice,
-    RexStatus, TrayItem,
+    Privacy, RexStatus, TrayItem,
 };
+use crate::icons;
 use crate::sources::audio::Backend as AudioBackend;
 use crate::sources::mpris::{Command, Mpris};
 use crate::sources::notifications::{CloseReason, Notifications};
@@ -43,6 +44,9 @@ const LABEL_MAX_W: f32 = 400.0;
 const COMPACT_PAD: f32 = 14.0;
 const COMPACT_GAP: f32 = 12.0;
 const COMPACT_ITEM_GAP: f32 = 8.0;
+/// The microphone, camera and screen icons in the compact island.
+const PRIVACY_ICON: f32 = 12.0;
+const PRIVACY_ICON_GAP: f32 = 4.0;
 
 const PANEL_W: f32 = 420.0;
 const PANEL_R: f32 = 36.0;
@@ -56,6 +60,8 @@ const NOTE_GAP: f32 = 6.0;
 const NOTES_BOTTOM: f32 = 8.0;
 const PANEL_NOTES: usize = 3;
 const FOOTER_H: f32 = 56.0;
+/// The row naming the apps that use the microphone, camera or screen.
+const PRIVACY_H: f32 = 38.0;
 
 const MENU_W: f32 = 300.0;
 const MENU_R: f32 = 28.0;
@@ -88,6 +94,7 @@ const SHADOW_PAD: f32 = 28.0;
 const MAX_W: f32 = PANEL_W;
 const MAX_H: f32 = PANEL_HEADER_H
     + PANEL_MEDIA_H
+    + PRIVACY_H
     + NOTES_HEADER_H
     + PANEL_NOTES as f32 * (NOTE_H + NOTE_GAP)
     + NOTES_BOTTOM
@@ -112,6 +119,9 @@ const EXPANDED_IDLE_TIMEOUT: Duration = Duration::from_secs(6);
 const TOAST_HOVER_RECHECK: Duration = Duration::from_secs(1);
 const BAR_COUNT: usize = 4;
 
+/// A vector icon from `icons`: painted at a centre, a size and a colour.
+type Glyph = fn(&mut Window, Point<Pixels>, f32, Hsla);
+
 // --------------------------------------------------------------- colours
 
 fn rgba(r: f32, g: f32, b: f32, a: f32) -> Hsla {
@@ -129,6 +139,7 @@ fn tint(c: [f32; 3], a: f32) -> Hsla {
 const GREEN: [f32; 3] = [0.2, 0.84, 0.29];
 const RED: [f32; 3] = [1.0, 0.27, 0.23];
 const ORANGE: [f32; 3] = [1.0, 0.62, 0.04];
+const BLUE: [f32; 3] = [0.04, 0.52, 1.0];
 /// Do Not Disturb.
 const INDIGO: [f32; 3] = [0.37, 0.36, 0.9];
 
@@ -303,6 +314,7 @@ struct Compact {
     bell: f32,
     bars: f32,
     timer: f32,
+    privacy: f32,
 }
 
 impl Compact {
@@ -316,7 +328,7 @@ impl Compact {
     }
 
     fn right(&self) -> f32 {
-        Self::group(&[self.timer, self.bars, self.rex, self.bell])
+        Self::group(&[self.timer, self.bars, self.rex, self.bell, self.privacy])
     }
 
     /// Both sides are as wide as the wider one, so the clock stays centred.
@@ -405,6 +417,7 @@ pub struct Island {
     timer_serial: u64,
     /// The current timer has run out and been announced.
     timer_rang: bool,
+    privacy: Privacy,
 }
 
 /// Everything the island needs from `main`.
@@ -529,6 +542,7 @@ impl Island {
             picker_acc: 0.0,
             timer_serial: 0,
             timer_rang: false,
+            privacy: Privacy::default(),
             cfg,
         }
     }
@@ -629,6 +643,7 @@ impl Island {
             Event::NotificationClosed(id) => self.drop_note(id),
             Event::NotesSeen => self.unread = 0,
             Event::Dnd(on) => self.dnd = on,
+            Event::Privacy(privacy) => self.privacy = privacy,
             Event::Timer { timer, recents } => {
                 self.timer = timer;
                 self.timer_recents = recents;
@@ -1193,6 +1208,10 @@ impl Island {
         }
     }
 
+    fn panel_privacy_h(&self) -> f32 {
+        if self.privacy.any() { PRIVACY_H } else { 0.0 }
+    }
+
     fn panel_notes_h(&self) -> f32 {
         let n = self.notes.len().min(PANEL_NOTES);
         if n == 0 {
@@ -1249,7 +1268,7 @@ impl Island {
             }
             View::Panel => (
                 PANEL_W,
-                self.panel_top_h() + self.panel_notes_h() + FOOTER_H,
+                self.panel_top_h() + self.panel_privacy_h() + self.panel_notes_h() + FOOTER_H,
                 PANEL_R,
             ),
             View::Menu => (MENU_W, MENU_TITLE_H + self.menu_list_h() + MENU_PAD, MENU_R),
@@ -1323,7 +1342,29 @@ impl Island {
                     .collect();
                 icon_and_text(13.0, 4.0, &zeros)
             }),
+            privacy: {
+                let n = self.privacy_kinds().len() as f32;
+                if n > 0.0 {
+                    n * PRIVACY_ICON + (n - 1.0) * PRIVACY_ICON_GAP
+                } else {
+                    0.0
+                }
+            },
         }
+    }
+
+    /// The kinds of privacy-sensitive use going on: icon, colour, label
+    /// and apps, in the order they are shown.
+    fn privacy_kinds(&self) -> Vec<(Glyph, [f32; 3], &'static str, &[String])> {
+        [
+            (icons::mic as Glyph, ORANGE, "Microphone", &self.privacy.mic),
+            (icons::camera, GREEN, "Camera", &self.privacy.camera),
+            (icons::screen, BLUE, "Screen", &self.privacy.screen),
+        ]
+        .into_iter()
+        .filter(|(.., apps)| !apps.is_empty())
+        .map(|(icon, color, label, apps)| (icon, color, label, apps.as_slice()))
+        .collect()
     }
 
     /// Advances every animation. Returns whether another frame is needed.

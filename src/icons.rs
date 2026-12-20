@@ -394,6 +394,81 @@ pub fn timer(window: &mut Window, c: Point<Pixels>, s: f32, color: Hsla) {
     );
 }
 
+/// A microphone: a capsule in a cradle on a stem.
+pub fn mic(window: &mut Window, c: Point<Pixels>, s: f32, color: Hsla) {
+    let (cx, cy) = (f32::from(c.x), f32::from(c.y));
+    let width = 0.1 * s;
+    rounded_rect(
+        window,
+        rect(cx - 0.15 * s, cy - 0.46 * s, 0.3 * s, 0.56 * s),
+        0.15 * s,
+        color,
+    );
+    let pi = std::f32::consts::PI;
+    arc(
+        window,
+        (cx, cy - 0.06 * s),
+        0.27 * s,
+        (pi / 2.0, 1.5 * pi),
+        width,
+        color,
+    );
+    line(
+        window,
+        (cx, cy + 0.21 * s),
+        (cx, cy + 0.42 * s),
+        width,
+        color,
+    );
+}
+
+/// A video camera: a body with a lens hood on the right.
+pub fn camera(window: &mut Window, c: Point<Pixels>, s: f32, color: Hsla) {
+    let (cx, cy) = (f32::from(c.x), f32::from(c.y));
+    rounded_rect(
+        window,
+        rect(cx - 0.46 * s, cy - 0.26 * s, 0.6 * s, 0.52 * s),
+        0.1 * s,
+        color,
+    );
+    polygon(
+        window,
+        &[
+            (cx + 0.18 * s, cy - 0.06 * s),
+            (cx + 0.46 * s, cy - 0.24 * s),
+            (cx + 0.46 * s, cy + 0.24 * s),
+            (cx + 0.18 * s, cy + 0.06 * s),
+        ],
+        color,
+    );
+}
+
+/// A monitor on a stand.
+pub fn screen(window: &mut Window, c: Point<Pixels>, s: f32, color: Hsla) {
+    let (cx, cy) = (f32::from(c.x), f32::from(c.y));
+    rounded_rect(
+        window,
+        rect(cx - 0.46 * s, cy - 0.38 * s, 0.92 * s, 0.6 * s),
+        0.08 * s,
+        color,
+    );
+    let width = 0.1 * s;
+    line(
+        window,
+        (cx, cy + 0.22 * s),
+        (cx, cy + 0.38 * s),
+        width,
+        color,
+    );
+    line(
+        window,
+        (cx - 0.2 * s, cy + 0.4 * s),
+        (cx + 0.2 * s, cy + 0.4 * s),
+        width,
+        color,
+    );
+}
+
 /// A diagonal cross.
 pub fn close(window: &mut Window, c: Point<Pixels>, s: f32, color: Hsla) {
     let (cx, cy) = (f32::from(c.x), f32::from(c.y));

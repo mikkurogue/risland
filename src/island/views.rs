@@ -6,23 +6,21 @@ use std::time::Duration;
 use gpui::prelude::*;
 use gpui::{
     AnyElement, Context, Div, ElementId, FontWeight, Hsla, ImageSource, MouseButton, MouseUpEvent,
-    Pixels, Point, ScrollEvent, SharedString, Stateful, Window, canvas, div, img, point, px,
-    relative, size,
+    ScrollEvent, SharedString, Stateful, canvas, div, img, point, px, relative, size,
 };
 
 use super::{
-    BAR_COUNT, COMPACT_GAP, COMPACT_ITEM_GAP, COMPACT_PAD, FOOTER_H, GREEN, Hud, INDIGO, IconImage,
-    Island, MENU_MAX_LIST_H, MENU_PAD, MENU_ROW_H, MENU_SEP_H, MENU_TITLE_H, MediaAction,
-    MediaLayout, Menu, NOTE_GAP, NOTE_H, NOTES_BOTTOM, NOTES_HEADER_H, Note, ORANGE, PANEL_CLOCK_H,
-    PANEL_HEADER_H, PANEL_MEDIA_H, PANEL_NOTES, PANEL_W, PICKER_H, PICKER_ROW_H, RECENT_ROW_H,
-    RECENTS_HEADER_H, RED, TIMER_BUTTON_H, TIMER_CLOCK_H, TIMER_GAP, TOAST_ACTIONS_H, TOAST_H,
-    View, format_time, hud_texts, menu_level, tint, white,
+    BAR_COUNT, COMPACT_GAP, COMPACT_ITEM_GAP, COMPACT_PAD, FOOTER_H, GREEN, Glyph, Hud, INDIGO,
+    IconImage, Island, MENU_MAX_LIST_H, MENU_PAD, MENU_ROW_H, MENU_SEP_H, MENU_TITLE_H,
+    MediaAction, MediaLayout, Menu, NOTE_GAP, NOTE_H, NOTES_BOTTOM, NOTES_HEADER_H, Note, ORANGE,
+    PANEL_CLOCK_H, PANEL_HEADER_H, PANEL_MEDIA_H, PANEL_NOTES, PANEL_W, PICKER_H, PICKER_ROW_H,
+    PRIVACY_H, PRIVACY_ICON, PRIVACY_ICON_GAP, RECENT_ROW_H, RECENTS_HEADER_H, RED, TIMER_BUTTON_H,
+    TIMER_CLOCK_H, TIMER_GAP, TOAST_ACTIONS_H, TOAST_H, View, format_time, hud_texts, menu_level,
+    tint, white,
 };
 use crate::config::IdleStyle;
 use crate::icons;
 use crate::timer;
-
-type Glyph = fn(&mut Window, Point<Pixels>, f32, Hsla);
 
 /// A box of `side` pixels with `glyph` painted in its centre.
 fn glyph(side: f32, glyph_size: f32, draw: Glyph, color: Hsla) -> AnyElement {
@@ -269,6 +267,14 @@ impl Island {
                 ));
             }
             right = right.child(bell);
+        }
+        let privacy = self.privacy_kinds();
+        if !privacy.is_empty() {
+            let mut dots = div().flex().items_center().gap(px(PRIVACY_ICON_GAP));
+            for (icon, color, ..) in privacy {
+                dots = dots.child(glyph(PRIVACY_ICON, PRIVACY_ICON, icon, tint(color, 1.0)));
+            }
+            right = right.child(dots);
         }
 
         div()
@@ -530,6 +536,9 @@ impl Island {
         } else {
             root.child(self.clock_block())
         };
+        if self.privacy.any() {
+            root = root.child(self.privacy_block());
+        }
         if !self.notes.is_empty() {
             root = root.child(self.notes_block(cx));
         }
@@ -640,6 +649,45 @@ impl Island {
             );
         }
         root.into_any_element()
+    }
+
+    /// Which apps use the microphone, a camera or a screen share.
+    fn privacy_block(&self) -> AnyElement {
+        let mut row = div()
+            .h(px(PRIVACY_H))
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .gap(px(6.0))
+            .px(px(14.0));
+        for (icon, color, label, apps) in self.privacy_kinds() {
+            let names: Vec<&str> = apps
+                .iter()
+                .map(String::as_str)
+                .filter(|n| !n.is_empty())
+                .collect();
+            let mut chip = div()
+                .h(px(28.0))
+                .min_w_0()
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .px(px(10.0))
+                .rounded(px(14.0))
+                .bg(tint(color, 0.18))
+                .child(glyph(13.0, 13.0, icon, tint(color, 1.0)));
+            chip = if names.is_empty() {
+                chip.child(text(label, 12.0, FontWeight::SEMIBOLD, white(0.95)))
+            } else {
+                chip.child(
+                    text(names.join(", "), 12.0, FontWeight::SEMIBOLD, white(0.95))
+                        .min_w_0()
+                        .truncate(),
+                )
+            };
+            row = row.child(chip);
+        }
+        row.into_any_element()
     }
 
     /// The time, date and battery in one row, above the media player.

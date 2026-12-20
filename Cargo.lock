@@ -4133,6 +4133,7 @@ dependencies = [
  "gpui_platform",
  "image",
  "jiff",
+ "rustix",
  "serde",
  "serde_json",
  "toml 1.2.3+spec-1.1.0",

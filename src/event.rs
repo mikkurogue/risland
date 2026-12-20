@@ -140,6 +140,21 @@ pub struct PowerAction {
     pub confirm: bool,
 }
 
+/// Apps using the microphone, a camera or a screen share, by name. An
+/// empty name stands for an app that could not be named.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Privacy {
+    pub mic: Vec<String>,
+    pub camera: Vec<String>,
+    pub screen: Vec<String>,
+}
+
+impl Privacy {
+    pub fn any(&self) -> bool {
+        !(self.mic.is_empty() && self.camera.is_empty() && self.screen.is_empty())
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum Event {
     Media(Option<MediaInfo>),
@@ -193,6 +208,7 @@ pub enum Event {
         timer: Option<crate::timer::Timer>,
         recents: Vec<std::time::Duration>,
     },
+    Privacy(Privacy),
 }
 
 #[cfg(test)]

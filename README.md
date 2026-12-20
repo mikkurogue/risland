@@ -65,6 +65,19 @@ For swaync or mako, use `swaync` or `mako` as the service name instead of
 (`spawn-at-startup "dunst"`, `exec-once = dunst`), remove that line too.
 Otherwise it comes back at your next login.
 
+### Privacy indicators
+
+While an app records from a microphone, uses a camera or shares the screen,
+the compact island shows an orange microphone, a green camera or a blue
+screen. The panel names the apps.
+
+Microphone and screen sharing are read from PipeWire with `pw-dump`, which
+ships with PipeWire's tools; without it only cameras are shown. Screen shares
+are the PipeWire streams that xdg-desktop-portal-hyprland, niri and other
+portals create. Cameras are found both ways: through PipeWire, and by
+watching `/dev/video*` for apps such as browsers that open the camera
+directly.
+
 ### Timer
 
 The timer button in the panel's footer opens the timer. Scroll the hour and
@@ -141,6 +154,7 @@ notification_history = 20
 dnd = false                   # start with Do Not Disturb on
 timer = true                  # countdown timer in the panel
 timer_sound = true            # play a sound when it runs out
+privacy = true                # microphone, camera and screen share indicators
 
 [power]                       # see "Power menu" below
 # command = "~/.config/risland/power.sh"
