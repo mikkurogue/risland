@@ -6,6 +6,10 @@ use gpui::{
     transparent_black,
 };
 
+mod rex;
+
+pub use rex::rex;
+
 fn pt(x: f32, y: f32) -> Point<Pixels> {
     point(px(x), px(y))
 }

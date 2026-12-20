@@ -82,7 +82,7 @@ impl Island {
             } else {
                 tint(RED, 0.9)
             };
-            right = right.child(glyph(7.0, 7.0, icons::dot, color));
+            right = right.child(glyph(13.0, 13.0, icons::rex, color));
         }
         // The moon replaces the bell while Do Not Disturb is on, and shows
         // even with nothing unread so the mode is never forgotten.

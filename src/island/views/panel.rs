@@ -10,10 +10,10 @@ use crate::island::{
     RED, glyph, text, tint, white,
 };
 
-/// The Rex chip: padding, the gap between its parts and its status dot.
+/// The Rex chip: padding, the gap between its parts and its status icon.
 const REX_CHIP_PAD: f32 = 10.0;
 const REX_CHIP_GAP: f32 = 6.0;
-const REX_DOT: f32 = 7.0;
+const REX_ICON: f32 = 14.0;
 
 impl Island {
     pub(super) fn panel_view(&self, cx: &Context<Self>) -> AnyElement {
@@ -120,7 +120,7 @@ impl Island {
         let mut items = Vec::new();
         if let Some(status) = self.shown_rex() {
             let mut chip = 2.0 * REX_CHIP_PAD
-                + REX_DOT
+                + REX_ICON
                 + REX_CHIP_GAP
                 + self.text_width(window, "Rex", 12.0, FontWeight::SEMIBOLD);
             if status.is_none() {
@@ -169,7 +169,7 @@ impl Island {
                 .flex()
                 .items_center()
                 .gap(px(REX_CHIP_GAP))
-                .child(glyph(REX_DOT, REX_DOT, icons::dot, color))
+                .child(glyph(REX_ICON, REX_ICON, icons::rex, color))
                 .child(text("Rex", 12.0, FontWeight::SEMIBOLD, white(0.9)));
             if status.is_none() {
                 chip = chip.child(text("offline", 12.0, FontWeight::MEDIUM, white(0.55)));

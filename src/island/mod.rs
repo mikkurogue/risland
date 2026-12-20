@@ -1483,7 +1483,11 @@ impl Island {
             }),
             clock: self.text_width(window, &clock, 13.0, FontWeight::SEMIBOLD),
             bars: if self.media.is_some() { 18.0 } else { 0.0 },
-            rex: if self.shown_rex().is_some() { 7.0 } else { 0.0 },
+            rex: if self.shown_rex().is_some() {
+                13.0
+            } else {
+                0.0
+            },
             bell: if self.unread > 0 {
                 icon_and_text(13.0, 3.0, &self.unread.to_string())
             } else if self.dnd {
