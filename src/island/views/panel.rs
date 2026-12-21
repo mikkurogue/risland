@@ -4,16 +4,42 @@
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, Div, FontWeight, Window, canvas, div, px};
 
+use crate::event::DeviceKind;
 use crate::icons;
 use crate::island::{
-    FOOTER_BUTTON, FOOTER_GAP, FOOTER_H, FOOTER_PAD, GREEN, Island, PANEL_CLOCK_H, PANEL_HEADER_H,
-    RED, glyph, text, tint, white,
+    FOOTER_BUTTON, FOOTER_GAP, FOOTER_H, FOOTER_PAD, GREEN, Glyph, Island, PANEL_CLOCK_H,
+    PANEL_HEADER_H, RED, glyph, text, tint, white,
 };
 
 /// The Rex chip: padding, the gap between its parts and its status icon.
 const REX_CHIP_PAD: f32 = 10.0;
 const REX_CHIP_GAP: f32 = 6.0;
 const REX_ICON: f32 = 14.0;
+/// A device chip: icon, gap and percent; gap between chips; icon size
+/// relative to the row's icon size (the system battery glyph).
+const CHIP_GAP: f32 = 4.0;
+const CHIPS_GAP: f32 = 8.0;
+const DEVICE_ICON_SCALE: f32 = 0.65;
+const TOP_RIGHT_GAP: f32 = 6.0;
+
+/// The icon a BlueZ device gets, from its alias/name.
+fn bluetooth_kind(name: &str) -> DeviceKind {
+    let lower = name.to_ascii_lowercase();
+    if [
+        "controller",
+        "gamepad",
+        "game pad",
+        "dualshock",
+        "dualsense",
+    ]
+    .iter()
+    .any(|word| lower.contains(word))
+    {
+        DeviceKind::Controller
+    } else {
+        DeviceKind::Headset
+    }
+}
 
 impl Island {
     pub(super) fn panel_view(&self, cx: &Context<Self>) -> AnyElement {
@@ -115,85 +141,136 @@ impl Island {
         )
     }
 
-    /// One chip per connected Bluetooth device with a battery: the battery
-    /// glyph at the device's level, then the percent.
-    fn bluetooth_row(&self, text_size: f32, icon_size: f32) -> Option<Div> {
-        if !self.bluetooth_devices.iter().any(|d| d.battery.is_some()) {
+    /// The connected devices to show as chips, in order.
+    fn device_chips(&self) -> Vec<(DeviceKind, u8)> {
+        let mut chips = Vec::new();
+        if self.cfg.devices {
+            chips.extend(
+                self.peripheral_batteries
+                    .iter()
+                    .map(|d| (d.kind, d.battery)),
+            );
+        }
+        if self.cfg.bluetooth {
+            chips.extend(
+                self.bluetooth_devices
+                    .iter()
+                    .filter_map(|d| d.battery.map(|percent| (bluetooth_kind(&d.name), percent))),
+            );
+        }
+        chips
+    }
+
+    /// One chip per connected device: the device's icon, then the percent.
+    fn device_row(&self, text_size: f32, icon_size: f32) -> Option<Div> {
+        let chips = self.device_chips();
+        if chips.is_empty() {
             return None;
         }
-        let mut row = div().flex().items_center().gap(px(6.0));
-        for d in &self.bluetooth_devices {
-            if let Some(percent) = d.battery {
-                let level = f32::from(percent) / 100.0;
-                let fill = if percent <= 20 {
-                    tint(RED, 1.0)
-                } else {
-                    white(1.0)
-                };
-                let icon = canvas(
-                    |_, _, _| {},
-                    move |bounds, (), window, _| {
-                        icons::battery(window, bounds.center(), icon_size, level, white(0.5), fill);
-                    },
-                )
-                .w(px(icon_size + 4.0))
-                .h(px(icon_size * 0.77));
-                row = row.child(icon).child(text(
-                    format!("{percent}%"),
-                    text_size,
-                    FontWeight::SEMIBOLD,
-                    white(1.0),
-                ));
-            }
+        let side = icon_size * DEVICE_ICON_SCALE;
+        let mut row = div().flex().items_center().gap(px(CHIPS_GAP));
+        for (kind, percent) in chips {
+            let color = if percent <= 20 {
+                tint(RED, 1.0)
+            } else {
+                white(0.9)
+            };
+            let draw: Glyph = match kind {
+                DeviceKind::Headset => icons::headphones,
+                DeviceKind::Controller => icons::gamepad,
+            };
+            row = row.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(CHIP_GAP))
+                    .child(glyph(side, side, draw, color))
+                    .child(text(
+                        format!("{percent}%"),
+                        text_size,
+                        FontWeight::SEMIBOLD,
+                        white(1.0),
+                    )),
+            );
         }
         Some(row)
     }
 
     /// The rows shown on the top-right of the panel's top block: the system
-    /// battery, and the Bluetooth devices' batteries.
+    /// battery, and the connected devices' batteries.
     fn top_right(&self, text_size: f32, icon_size: f32) -> Option<Div> {
         let battery = self.battery_row(text_size, icon_size);
-        let bluetooth = self.bluetooth_row(text_size, icon_size);
-        if battery.is_none() && bluetooth.is_none() {
+        let devices = self.device_row(text_size, icon_size);
+        if battery.is_none() && devices.is_none() {
             return None;
         }
-        let mut row = div().flex().items_center().gap(px(6.0));
+        let mut row = div().flex().items_center().gap(px(TOP_RIGHT_GAP));
         if let Some(b) = battery {
             row = row.child(b);
         }
-        if let Some(b) = bluetooth {
+        if let Some(b) = devices {
             row = row.child(b);
         }
         Some(row)
     }
 
-    /// The width `bluetooth_row` needs, as `bluetooth_row` lays it out.
-    pub(in crate::island) fn bluetooth_row_w(
+    fn battery_row_w(&self, window: &Window, text_size: f32, icon_size: f32) -> f32 {
+        let Some((percent, charging)) = self.battery else {
+            return 0.0;
+        };
+        let mut total = self.text_width(
+            window,
+            &format!("{percent}%"),
+            text_size,
+            FontWeight::SEMIBOLD,
+        ) + TOP_RIGHT_GAP
+            + (icon_size + 4.0);
+        if charging {
+            total += text_size + TOP_RIGHT_GAP;
+        }
+        total
+    }
+
+    fn device_row_w(&self, window: &Window, text_size: f32, icon_size: f32) -> f32 {
+        let chips = self.device_chips();
+        if chips.is_empty() {
+            return 0.0;
+        }
+        let side = icon_size * DEVICE_ICON_SCALE;
+        let mut total = 0.0;
+        for (i, (_, percent)) in chips.iter().enumerate() {
+            if i > 0 {
+                total += CHIPS_GAP;
+            }
+            total += side
+                + CHIP_GAP
+                + self.text_width(
+                    window,
+                    &format!("{percent}%"),
+                    text_size,
+                    FontWeight::SEMIBOLD,
+                );
+        }
+        total
+    }
+
+    /// The width `top_right` needs, as `top_right` lays it out.
+    pub(in crate::island) fn top_right_w(
         &self,
         window: &Window,
         text_size: f32,
         icon_size: f32,
     ) -> f32 {
-        let mut total = 0.0;
-        let mut first = true;
-        for d in &self.bluetooth_devices {
-            if let Some(percent) = d.battery {
-                if !first {
-                    total += 6.0; // gap between the chips
-                }
-                first = false;
-                // Each chip: the glyph, a gap, and the percent.
-                total += (icon_size + 4.0)
-                    + 6.0
-                    + self.text_width(
-                        window,
-                        &format!("{percent}%"),
-                        text_size,
-                        FontWeight::SEMIBOLD,
-                    );
-            }
+        let battery = self.battery_row_w(window, text_size, icon_size);
+        let devices = self.device_row_w(window, text_size, icon_size);
+        if battery == 0.0 && devices == 0.0 {
+            return 0.0;
         }
-        total
+        if battery > 0.0 && devices > 0.0 {
+            battery + TOP_RIGHT_GAP + devices
+        } else {
+            battery + devices
+        }
     }
 
     /// The footer's width with everything in it, as `footer` lays it out.

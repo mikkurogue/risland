@@ -89,6 +89,8 @@ pub struct Config {
     pub privacy: bool,
     /// Announce Bluetooth devices connecting and disconnecting.
     pub bluetooth: bool,
+    /// Show connected headset and controller batteries in the panel.
+    pub devices: bool,
     pub power: crate::sources::power::PowerConfig,
     /// Height of the compact island / bar in pixels.
     pub height: f32,
@@ -126,6 +128,7 @@ impl Default for Config {
             timer_sound: true,
             privacy: true,
             bluetooth: true,
+            devices: true,
             power: crate::sources::power::PowerConfig::default(),
             height: 36.0,
         }
@@ -228,6 +231,7 @@ mod tests {
             timer_sound = false
             privacy = false
             bluetooth = false
+            devices = false
 
             [power]
             actions = [
@@ -256,6 +260,7 @@ mod tests {
         assert!(!cfg.timer && !cfg.timer_sound, "timer");
         assert!(!cfg.privacy, "privacy");
         assert!(!cfg.bluetooth, "bluetooth");
+        assert!(!cfg.devices, "devices");
     }
 
     #[test]

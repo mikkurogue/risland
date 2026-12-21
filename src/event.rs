@@ -219,13 +219,20 @@ pub enum Event {
         recents: Vec<std::time::Duration>,
     },
     Privacy(Privacy),
-    /// A Bluetooth device connected or disconnected. `battery` is its charge
-    /// in percent, when it reports one.
+    /// A Bluetooth device connected or disconnected, or reported its
+    /// battery. `battery` is its charge in percent, when it reports one.
+    /// `announce` is clear for battery-only updates and for already-connected
+    /// devices found at start-up, which should not raise an activity.
     Bluetooth {
+        id: String,
         name: String,
         connected: bool,
         battery: Option<u8>,
+        announce: bool,
     },
+    /// The currently connected peripheral devices with a readable battery.
+    /// Each snapshot replaces the last, so a disconnected device disappears.
+    PeripheralBatteries(Vec<PeripheralBattery>),
     /// The available audio sinks and the default one's name, if any.
     AudioSinks {
         sinks: Vec<AudioSink>,
@@ -242,9 +249,27 @@ pub enum Event {
     ConfigError(String),
 }
 
+/// What kind of peripheral a battery reading belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeviceKind {
+    Headset,
+    Controller,
+}
+
+/// A connected peripheral and its charge, in percent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PeripheralBattery {
+    /// Stable identity across polls, so a chip is not duplicated.
+    pub id: String,
+    pub kind: DeviceKind,
+    pub battery: u8,
+}
+
 /// A connected Bluetooth device and its charge, in percent.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BluetoothDevice {
+    /// BlueZ object path, or another stable identity.
+    pub id: String,
     pub name: String,
     pub battery: Option<u8>,
 }
