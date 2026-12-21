@@ -11,7 +11,7 @@ use async_channel::Sender;
 use zbus::MatchRule;
 use zbus::blocking::{Connection, MessageIterator};
 use zbus::message::Type as MessageType;
-use zbus::zvariant::{OwnedValue, Value};
+use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 
 use crate::event::Event;
 use crate::sources::dbus_value::{as_bool, as_i64, as_str};
@@ -50,6 +50,10 @@ pub fn start(tx: Sender<Event>) {
             return;
         }
     };
+    let (seed_conn, seed_tx) = (conn.clone(), tx.clone());
+    crate::util::spawn("risland-bluetooth-seed", move || {
+        seed_connected(&seed_conn, &seed_tx);
+    });
     crate::util::spawn("risland-bluetooth", move || {
         for msg in iter {
             let Ok(msg) = msg else { return };
@@ -89,12 +93,14 @@ pub fn start(tx: Sender<Event>) {
                             // is still connected.
                             let still = get(&conn, &path, DEVICE_IFACE, "Connected")
                                 .and_then(|v| as_bool(&v));
-                            if still != Some(false) {
+                            if still == Some(true) {
                                 let name = device_name(&conn, &path);
                                 let _ = tx.send_blocking(Event::Bluetooth {
+                                    id: path.clone(),
                                     name,
                                     connected: true,
                                     battery: Some(percent),
+                                    announce: false,
                                 });
                             }
                         });
@@ -149,8 +155,71 @@ fn announce(conn: &Connection, tx: &Sender<Event>, path: &str, connected: bool) 
         None
     };
     let _ = tx.send_blocking(Event::Bluetooth {
+        id: path.to_owned(),
         name,
         connected,
         battery,
+        announce: true,
     });
+}
+
+/// Reports already-connected devices without starting `bluetoothd`: the
+/// name-owner check is answered by the bus daemon itself.
+fn seed_connected(conn: &Connection, tx: &Sender<Event>) {
+    let owned = conn
+        .call_method(
+            Some("org.freedesktop.DBus"),
+            "/org/freedesktop/DBus",
+            Some("org.freedesktop.DBus"),
+            "NameHasOwner",
+            &(BLUEZ,),
+        )
+        .ok()
+        .and_then(|reply| reply.body().deserialize::<bool>().ok())
+        .unwrap_or(false);
+    if !owned {
+        return;
+    }
+    let Ok(reply) = conn.call_method(
+        Some(BLUEZ),
+        "/",
+        Some("org.freedesktop.DBus.ObjectManager"),
+        "GetManagedObjects",
+        &(),
+    ) else {
+        return;
+    };
+    let body = reply.body();
+    let Ok(objects) = body.deserialize::<std::collections::HashMap<
+        OwnedObjectPath,
+        std::collections::HashMap<String, std::collections::HashMap<String, OwnedValue>>,
+    >>() else {
+        return;
+    };
+    for (path, ifaces) in objects {
+        let path = path.to_string();
+        let Some(device) = ifaces.get(DEVICE_IFACE) else {
+            continue;
+        };
+        if device.get("Connected").and_then(|v| as_bool(v)) != Some(true) {
+            continue;
+        }
+        let name = ["Alias", "Name"]
+            .iter()
+            .find_map(|key| device.get(*key).and_then(|v| as_str(v)).map(str::to_owned))
+            .unwrap_or_else(|| "Bluetooth device".to_owned());
+        let battery = ifaces
+            .get(BATTERY_IFACE)
+            .and_then(|battery| battery.get("Percentage"))
+            .and_then(|v| as_i64(v))
+            .and_then(|p| u8::try_from(p).ok())
+            .filter(|p| *p <= 100);
+        let _ = tx.send_blocking(Event::Bluetooth {
+            id: path,
+            name,
+            connected: true,
+            battery,
+            announce: false,
+        });
+    }
 }

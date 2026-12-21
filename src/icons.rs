@@ -488,6 +488,101 @@ pub fn bluetooth(window: &mut Window, c: Point<Pixels>, s: f32, color: Hsla) {
     }
 }
 
+/// A pair of headphones: a solid arched headband with two ear cups.
+pub fn headphones(window: &mut Window, c: Point<Pixels>, s: f32, color: Hsla) {
+    let (cx, cy) = (f32::from(c.x), f32::from(c.y));
+    // The band is a half-annulus, filled as a polygon so it stays crisp at
+    // chip size; the cups are rounded rectangles where the band ends.
+    let cy = cy + 0.02 * s;
+    let (outer, inner) = (0.40 * s, 0.25 * s);
+    let steps = 24;
+    let mut points = Vec::with_capacity(steps * 2 + 2);
+    for i in 0..=steps {
+        let a = -std::f32::consts::FRAC_PI_2 + std::f32::consts::PI * i as f32 / steps as f32;
+        points.push((cx + outer * a.sin(), cy - outer * a.cos()));
+    }
+    for i in (0..=steps).rev() {
+        let a = -std::f32::consts::FRAC_PI_2 + std::f32::consts::PI * i as f32 / steps as f32;
+        points.push((cx + inner * a.sin(), cy - inner * a.cos()));
+    }
+    polygon(window, &points, color);
+
+    let (w, h, r) = (0.19 * s, 0.36 * s, 0.08 * s);
+    rounded_rect(window, rect(cx - 0.44 * s, cy - 0.02 * s, w, h), r, color);
+    rounded_rect(window, rect(cx + 0.25 * s, cy - 0.02 * s, w, h), r, color);
+}
+
+/// A game controller: a filled body with a d-pad and buttons cut out.
+pub fn gamepad(window: &mut Window, c: Point<Pixels>, s: f32, color: Hsla) {
+    let (cx, cy) = (f32::from(c.x), f32::from(c.y));
+    let at = |x: f32, y: f32| pt(cx + x * s, cy + y * s);
+    let mut b = PathBuilder::fill();
+    // The body: two shoulders, two grips and a shallow waist between them.
+    b.move_to(at(0.0, -0.29));
+    b.cubic_bezier_to(at(0.44, -0.08), at(0.19, -0.29), at(0.34, -0.22));
+    b.cubic_bezier_to(at(0.40, 0.26), at(0.53, 0.06), at(0.53, 0.30));
+    b.cubic_bezier_to(at(0.12, 0.14), at(0.30, 0.35), at(0.22, 0.22));
+    b.line_to(at(-0.12, 0.14));
+    b.cubic_bezier_to(at(-0.40, 0.26), at(-0.22, 0.22), at(-0.30, 0.35));
+    b.cubic_bezier_to(at(-0.44, -0.08), at(-0.53, 0.30), at(-0.53, 0.06));
+    b.cubic_bezier_to(at(0.0, -0.29), at(-0.34, -0.22), at(-0.19, -0.29));
+    b.close();
+
+    // D-pad: a plus-shaped hole on the left.
+    let (dx, dy, arm, half) = (-0.23, 0.01, 0.11, 0.035);
+    let cross = [
+        (dx - half, dy - arm),
+        (dx + half, dy - arm),
+        (dx + half, dy - half),
+        (dx + arm, dy - half),
+        (dx + arm, dy + half),
+        (dx + half, dy + half),
+        (dx + half, dy + arm),
+        (dx - half, dy + arm),
+        (dx - half, dy + half),
+        (dx - arm, dy + half),
+        (dx - arm, dy - half),
+        (dx - half, dy - half),
+    ];
+    b.move_to(at(cross[0].0, cross[0].1));
+    for &(x, y) in &cross[1..] {
+        b.line_to(at(x, y));
+    }
+    b.close();
+
+    // Two round button holes on the right, as cubic circles so even-odd
+    // fill cuts them out of the body.
+    let k = 0.552_284_8;
+    for (bx, by) in [(0.15, -0.06), (0.28, 0.05)] {
+        let r = 0.05;
+        b.move_to(at(bx, by - r));
+        b.cubic_bezier_to(
+            at(bx + r, by),
+            at(bx + k * r, by - r),
+            at(bx + r, by - k * r),
+        );
+        b.cubic_bezier_to(
+            at(bx, by + r),
+            at(bx + r, by + k * r),
+            at(bx + k * r, by + r),
+        );
+        b.cubic_bezier_to(
+            at(bx - r, by),
+            at(bx - k * r, by + r),
+            at(bx - r, by + k * r),
+        );
+        b.cubic_bezier_to(
+            at(bx, by - r),
+            at(bx - r, by - k * r),
+            at(bx - k * r, by - r),
+        );
+        b.close();
+    }
+    if let Ok(path) = b.build() {
+        window.paint_path(path, color);
+    }
+}
+
 /// A diagonal cross.
 pub fn close(window: &mut Window, c: Point<Pixels>, s: f32, color: Hsla) {
     let (cx, cy) = (f32::from(c.x), f32::from(c.y));

@@ -11,6 +11,7 @@ pub mod audio_sink;
 pub mod bluetooth;
 pub mod compositor;
 pub mod dbus_value;
+pub mod devices;
 pub mod mpris;
 pub mod notifications;
 pub mod power;
@@ -60,6 +61,7 @@ struct Started {
     rex: bool,
     tray: bool,
     bluetooth: bool,
+    devices: bool,
     privacy: bool,
 }
 
@@ -145,6 +147,10 @@ impl Sources {
         if cfg.bluetooth && !started.bluetooth {
             started.bluetooth = true;
             bluetooth::start(tx.clone());
+        }
+        if cfg.devices && !started.devices {
+            started.devices = true;
+            devices::start(tx.clone());
         }
         if cfg.privacy && !started.privacy {
             started.privacy = true;
