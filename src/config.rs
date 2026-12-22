@@ -51,6 +51,8 @@ pub struct Config {
     pub clock_24h: bool,
     /// strftime format of the date in the expanded panel.
     pub date_format: String,
+    /// A month calendar in the expanded panel, opened by clicking the date.
+    pub calendar: bool,
     /// Font family. Unset uses fontconfig's `sans-serif`.
     pub font: Option<String>,
     /// How long a transient activity (volume, workspace, ...) stays up.
@@ -107,6 +109,7 @@ impl Default for Config {
             idle: IdleStyle::Info,
             clock_24h: true,
             date_format: "%A, %-d %B".into(),
+            calendar: true,
             font: None,
             hud_timeout_ms: 1800,
             media: true,
@@ -197,6 +200,7 @@ mod tests {
         assert_eq!(cfg.idle, IdleStyle::Info, "idle defaults to info");
         assert_eq!(cfg.layer, LayerKind::Top, "layer defaults to top");
         assert_eq!(cfg.hud_timeout_ms, 1800, "hud timeout default");
+        assert!(cfg.calendar, "calendar is on by default");
         assert!(cfg.reserves_space(), "space is reserved by default");
     }
 
@@ -211,6 +215,7 @@ mod tests {
             reserve_space = false
             idle = "hidden"
             clock_24h = false
+            calendar = false
             font = "Inter"
             hud_timeout_ms = 900
             media = false
@@ -250,6 +255,7 @@ mod tests {
         );
         assert_eq!(cfg.layer, LayerKind::Overlay, "layer");
         assert_eq!(cfg.idle, IdleStyle::Hidden, "idle");
+        assert!(!cfg.calendar, "calendar");
         assert_eq!(cfg.low_battery_levels, vec![15], "low battery levels");
         assert!(cfg.dnd, "dnd");
         assert_eq!(

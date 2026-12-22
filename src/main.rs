@@ -1,5 +1,6 @@
 //! risland: an iOS-style dynamic island for niri and Hyprland, built on GPUI.
 
+mod calendar;
 mod config;
 mod event;
 mod icon_theme;
@@ -182,8 +183,8 @@ fn open(cx: &mut App, config: &Config, font: &SharedString, config_path: PathBuf
         is_movable: false,
         is_resizable: false,
         is_minimizable: false,
-        // The island never has keyboard focus, so GPUI would treat it as an
-        // inactive window forever and cap it at 30 fps.
+        // The island only takes keyboard focus while an event title is being
+        // typed; GPUI must not cap it at 30 fps when it is not focused.
         inactive_frame_interval: None,
         kind: WindowKind::LayerShell(LayerShellOptions {
             namespace: "risland".to_owned(),
@@ -192,7 +193,7 @@ fn open(cx: &mut App, config: &Config, font: &SharedString, config_path: PathBuf
             exclusive_zone: Some(px(exclusive_zone)),
             exclusive_edge: None,
             margin: Some((px(config.margin_top as f32), px(0.0), px(0.0), px(0.0))),
-            keyboard_interactivity: KeyboardInteractivity::None,
+            keyboard_interactivity: KeyboardInteractivity::OnDemand,
         }),
         ..Default::default()
     };
@@ -225,8 +226,8 @@ fn open(cx: &mut App, config: &Config, font: &SharedString, config_path: PathBuf
             output,
             primary: i == 0,
         };
-        let window = cx.open_window(options(display_id), move |_, cx| {
-            cx.new(|cx| Island::new(setup, cx))
+        let window = cx.open_window(options(display_id), move |window, cx| {
+            cx.new(|cx| Island::new(setup, window, cx))
         });
         cx.spawn(async move |cx| {
             if let Err(e) = window.await {
