@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>risland — a dynamic island for niri and Hyprland</title>
+<meta name="description" content="An iOS-style dynamic island for niri and Hyprland, written in Rust with GPUI.">
+<meta name="theme-color" content="#000000">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+
+<nav class="nav">
+  <div class="nav-inner">
+    <a class="brand" href="#top">risland</a>
+    <div class="nav-links">
+      <a href="#features">Features</a>
+      <a href="#motion">Motion</a>
+      <a href="#gallery">Gallery</a>
+      <a href="#install">Install</a>
+    </div>
+    <a class="nav-cta" href="https://github.com/mikkurogue/risland">GitHub</a>
+  </div>
+</nav>
+
+<!-- ============================================================ HERO -->
+<header class="hero" id="top">
+  <canvas id="stage" aria-label="A 3D rendering of the risland dynamic island"></canvas>
+
+  <div class="hero-copy">
+    <p class="eyebrow">For niri and Hyprland</p>
+    <h1>risland</h1>
+    <p class="sub">The dynamic island, on your Linux desktop.</p>
+  </div>
+
+  <div class="hero-foot">
+    <div class="states" role="tablist" aria-label="Island states">
+      <button data-state="idle" class="on">Idle</button>
+      <button data-state="volume">Volume</button>
+      <button data-state="workspace">Workspace</button>
+      <button data-state="keyboard">Keyboard</button>
+      <button data-state="notification">Notification</button>
+      <button data-state="bluetooth">Bluetooth</button>
+      <button data-state="charging">Charging</button>
+      <button data-state="timer">Timer</button>
+      <button data-state="timerDone">Alarm</button>
+      <button data-state="privacy">Privacy</button>
+      <button data-state="panel">Panel</button>
+      <button data-state="calendar">Calendar</button>
+    </div>
+    <p class="hint"><span id="auto-toggle" role="button" tabindex="0">Pause tour</span> · Click the island to expand it.</p>
+  </div>
+</header>
+
+<!-- ============================================================ STATEMENT -->
+<section class="statement">
+  <p id="reveal">A black pill at the top of your screen. It shows your workspace, the clock and what's playing. When something happens — the volume changes, a message arrives, your headphones connect — it springs into exactly what you need, then settles back.</p>
+</section>
+
+<!-- ============================================================ STATS -->
+<section class="stats reveal">
+  <div><strong>36<span>px</span></strong><em>tall, when idle</em></div>
+  <div><strong>0.34<span>s</span></strong><em>spring response</em></div>
+  <div><strong>1</strong><em>Rust binary, built on GPUI</em></div>
+  <div><strong>2</strong><em>compositors: niri and Hyprland</em></div>
+</section>
+
+<!-- ============================================================ FEATURES -->
+<section class="features" id="features">
+  <div class="section-head reveal">
+    <p class="eyebrow">Features</p>
+    <h2>Small pill.<br><span class="grad">Lots going on.</span></h2>
+  </div>
+
+  <div class="bento">
+    <article class="card wide reveal">
+      <div class="card-copy">
+        <h3>It's your notification daemon.</h3>
+        <p>risland owns <code>org.freedesktop.Notifications</code>. Popups grow out of the island and leave by themselves; history waits in the panel. Turn on Do Not Disturb and a moon takes the bell's place.</p>
+      </div>
+      <div class="mock mock-note">
+        <div class="pill note">
+          <div class="avatar" aria-hidden="true"><svg viewBox="0 0 40 40"><circle cx="20" cy="16.4" r="7.2" fill="rgba(255,255,255,.92)"/><ellipse cx="20" cy="35.6" rx="13.6" ry="10.4" fill="rgba(255,255,255,.92)"/></svg></div>
+          <div class="note-text"><b>Alex</b> <i>Messages</i><br><span>Are we still on for dinner tonight? I can book a table for eight.</span></div>
+          <small>now</small>
+        </div>
+        <div class="pill compact"><svg viewBox="0 0 24 24" class="ic sm grey"><g fill="currentColor"><rect x="1.44" y="1.44" width="9.12" height="9.12" rx="2.28"/><rect x="13.44" y="1.44" width="9.12" height="9.12" rx="2.28"/><rect x="1.44" y="13.44" width="9.12" height="9.12" rx="2.28"/><rect x="13.44" y="13.44" width="9.12" height="9.12" rx="2.28"/></g></svg><span>1</span><b>21:00</b><svg viewBox="0 0 24 24" class="ic sm indigo"><path d="M21.51 13.34A9.6 9.6 0 1 1 10.67 2.49A7.68 7.68 0 0 0 21.51 13.34Z" fill="currentColor"/></svg></div>
+      </div>
+    </article>
+
+    <article class="card reveal">
+      <div class="glyphs">
+        <svg viewBox="0 0 24 24" class="ic big orange"><rect x="8.4" y="0.96" width="7.2" height="13.44" rx="3.6" fill="currentColor"/><path d="M18.48 10.56A6.48 6.48 0 0 1 5.52 10.56M12 17.04V22.08" stroke="currentColor" stroke-width="2.4" fill="none"/></svg>
+        <svg viewBox="0 0 24 24" class="ic big green"><rect x="0.96" y="5.76" width="14.4" height="12.48" rx="2.4" fill="currentColor"/><path d="M16.32 10.56L23.04 6.24V17.76L16.32 13.44Z" fill="currentColor"/></svg>
+        <svg viewBox="0 0 24 24" class="ic big blue"><rect x="0.96" y="2.88" width="22.08" height="14.4" rx="1.92" fill="currentColor"/><path d="M12 17.28V21.12M7.2 21.6H16.8" stroke="currentColor" stroke-width="2.4"/></svg>
+      </div>
+      <h3>Knows when you're on air.</h3>
+      <p>An orange microphone, a green camera or a blue screen whenever an app records, watches or shares. The panel names the app.</p>
+    </article>
+
+    <article class="card reveal">
+      <div class="mock mock-eq"><i></i><i></i><i></i><i></i><i></i></div>
+      <h3>Now playing.</h3>
+      <p>Any MPRIS player: cover art, seek bar, previous, play/pause, next. Middle-click to pause, scroll for volume.</p>
+    </article>
+
+    <article class="card reveal">
+      <div class="big-num orange-text">4:59</div>
+      <h3>A timer that rings.</h3>
+      <p>Scroll the wheels, press Start. The last five durations are one click away, and the alarm gets through even on Do Not Disturb.</p>
+    </article>
+
+    <article class="card reveal">
+      <div class="mini-cal" aria-hidden="true"></div>
+      <h3>Click the date.</h3>
+      <p>A month calendar right in the panel. Add events, see dots on busy days, all kept in a local JSON file.</p>
+    </article>
+
+    <article class="card reveal">
+      <div class="batteries">
+        <div><span>WH-1000XM5</span><meter min="0" max="100" value="80"></meter><b>80%</b></div>
+        <div><span>DualSense</span><meter min="0" max="100" value="45"></meter><b>45%</b></div>
+        <div><span>MX Master</span><meter min="0" max="100" value="15" low="20" optimum="100"></meter><b>15%</b></div>
+      </div>
+      <h3>Every battery.</h3>
+      <p>Bluetooth devices announce themselves as they connect. Headsets and controllers show their charge in the panel.</p>
+    </article>
+
+    <article class="card reveal">
+      <div class="monitors" aria-hidden="true">
+        <div class="mon"><i></i><span>DP-2</span></div>
+        <div class="mon"><i></i><span>DP-3</span></div>
+      </div>
+      <h3>One per monitor.</h3>
+      <p>List your outputs and each gets its own island, showing its own workspace. Notifications pop up on all of them.</p>
+    </article>
+
+    <article class="card wide dark-split reveal">
+      <div class="card-copy">
+        <h3>The rest of the bar, too.</h3>
+        <p>A StatusNotifierItem tray that works next to Waybar. A power menu from a list or a script. Workspaces and keyboard layouts over niri and Hyprland IPC. Volume and brightness HUDs. One island per monitor. Config that reloads the moment you save it.</p>
+      </div>
+      <ul class="tags">
+        <li>System tray</li><li>Power menu</li><li>Workspaces</li><li>Keyboard layout</li>
+        <li>Volume HUD</li><li>Brightness HUD</li><li>Low battery</li><li>Audio sinks</li>
+        <li>Multi-monitor</li><li>Hot reload</li><li>Rex status</li><li>Do Not Disturb</li>
+      </ul>
+    </article>
+  </div>
+</section>
+
+<!-- ============================================================ MOTION -->
+<section class="motion" id="motion">
+  <div class="section-head reveal">
+    <p class="eyebrow">Motion</p>
+    <h2>Springs,<br><span class="grad warm">not keyframes.</span></h2>
+    <p class="lede">Width, height and corner radius each ride a damped spring, set up the way SwiftUI does it: a response time and a damping fraction. Below 1.0 it overshoots, and that is the bounce. Try it.</p>
+  </div>
+
+  <div class="lab reveal">
+    <div class="lab-stage">
+      <div class="lab-pill" id="lab-pill"><span class="lab-time">21:00</span></div>
+    </div>
+    <div class="lab-side">
+      <canvas id="graph" width="640" height="300"></canvas>
+      <div class="controls">
+        <label>Response <output id="resp-out">0.34 s</output>
+          <input type="range" id="resp" min="0.1" max="1" step="0.01" value="0.34"></label>
+        <label>Damping <output id="damp-out">0.80</output>
+          <input type="range" id="damp" min="0.2" max="1.2" step="0.01" value="0.8"></label>
+        <div class="btns">
+          <button id="morph" class="btn primary">Morph</button>
+          <button id="reset" class="btn">Use risland's values</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ GALLERY -->
+<section class="gallery" id="gallery">
+  <div class="section-head reveal">
+    <p class="eyebrow">The real thing</p>
+    <h2>Straight from<br><span class="grad">a niri session.</span></h2>
+  </div>
+  <div class="shots">
+    <figure class="reveal"><div class="frame thin"><img src="assets/compact.png" alt="The compact island showing workspace 1, 21:00, Rex, Do Not Disturb and a microphone indicator" width="226" height="54"></div><figcaption>Compact. Workspace, clock, Rex, Do Not Disturb, microphone in use.</figcaption></figure>
+    <figure class="reveal"><div class="frame thin"><img src="assets/compact-media.png" alt="The compact island with an equaliser for a playing media player" width="295" height="44"></div><figcaption>With music playing, an equaliser joins in.</figcaption></figure>
+    <figure class="reveal"><div class="frame"><img src="assets/panel-clock.png" alt="The expanded panel with a large clock, a privacy chip, a notification and the footer buttons" width="468" height="303"></div><figcaption>Expanded, with no player: a big clock.</figcaption></figure>
+    <figure class="reveal"><div class="frame"><img src="assets/panel-media.png" alt="The expanded panel with a media player, a privacy chip, a notification and the footer buttons" width="461" height="415"></div><figcaption>Expanded, with a player: cover, seek bar and controls.</figcaption></figure>
+  </div>
+</section>
+
+<!-- ============================================================ INSTALL -->
+<section class="install" id="install">
+  <div class="section-head reveal">
+    <p class="eyebrow">Install</p>
+    <h2>Three lines<br><span class="grad">to an island.</span></h2>
+  </div>
+
+  <div class="steps">
+    <div class="step reveal">
+      <span class="num">1</span>
+      <h3>Build it</h3>
+      <pre><code><span class="c"># needs Wayland, Vulkan, xkbcommon and fontconfig headers</span>
+git clone https://github.com/mikkurogue/risland
+cd risland && cargo build --release</code></pre>
+    </div>
+    <div class="step reveal">
+      <span class="num">2</span>
+      <h3>Start it with your compositor</h3>
+      <div class="tabs" role="tablist">
+        <button class="on" data-tab="niri">niri</button>
+        <button data-tab="hypr">Hyprland</button>
+      </div>
+      <pre data-pane="niri"><code><span class="c">// ~/.config/niri/config.kdl</span>
+spawn-at-startup "risland"</code></pre>
+      <pre data-pane="hypr" hidden><code><span class="c"># ~/.config/hypr/hyprland.conf</span>
+exec-once = risland</code></pre>
+    </div>
+    <div class="step reveal">
+      <span class="num">3</span>
+      <h3>Make it yours</h3>
+      <pre><code><span class="c"># ~/.config/risland/config.toml — every key optional</span>
+output = ["DP-2", "DP-3"]
+idle = "info"          <span class="c"># info | pill | hidden</span>
+clock_24h = true
+dnd = false
+privacy = true
+calendar = true</code></pre>
+    </div>
+  </div>
+  <p class="note-line reveal">Stop swaync, mako or dunst first: only one notification daemon runs at a time. The <a href="https://github.com/mikkurogue/risland#notifications">README</a> shows how to hand over and back.</p>
+</section>
+
+<footer class="footer">
+  <div class="end reveal">
+    <h2>Give your desktop<br><span class="grad">an island.</span></h2>
+    <a class="btn primary large" href="https://github.com/mikkurogue/risland">Get risland on GitHub</a>
+  </div>
+  <p class="fine">risland is an independent open-source project, written in Rust with GPUI.</p>
+</footer>
+
+<script type="module" src="main.js"></script>
+</body>
+</html>
