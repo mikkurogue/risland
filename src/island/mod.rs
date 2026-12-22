@@ -16,11 +16,13 @@ use std::time::{Duration, Instant};
 use async_channel::{Receiver, Sender};
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, BoxShadow, Context, Div, ElementId, FontWeight, Hsla, ImageSource, MouseButton,
-    MouseUpEvent, Pixels, Point, RenderImage, Rgba, ScrollDelta, ScrollEvent, SharedString,
-    Stateful, TextRun, Window, canvas, div, img, point, px, size,
+    AnyElement, App, BoxShadow, Context, Div, ElementId, FocusHandle, Focusable, FontWeight, Hsla,
+    ImageSource, MouseButton, MouseUpEvent, Pixels, Point, RenderImage, Rgba, ScrollDelta,
+    ScrollEvent, SharedString, Stateful, Subscription, TextRun, Window, canvas, div, img, point,
+    px, size,
 };
 
+use crate::calendar::CalendarEvent;
 use crate::config::{Config, IdleStyle};
 use crate::event::{
     ArtImage, AudioSink, BluetoothDevice, Event, IconData, MediaInfo, MenuEntry, Notification,
@@ -59,6 +61,9 @@ const PANEL_MEDIA_H: f32 = 176.0;
 const PANEL_CLOCK_H: f32 = 104.0;
 /// The time, date and battery row above the media player.
 const PANEL_HEADER_H: f32 = 30.0;
+/// The month calendar and its selected day's events, in place of the media
+/// player or the clock.
+const CALENDAR_H: f32 = 300.0;
 const NOTES_HEADER_H: f32 = 30.0;
 const NOTE_H: f32 = 58.0;
 const NOTE_GAP: f32 = 6.0;
@@ -103,7 +108,7 @@ const TIMER_DONE_H: f32 = 64.0;
 const SHADOW_PAD: f32 = 28.0;
 const MAX_W: f32 = PANEL_MAX_W;
 const MAX_H: f32 = PANEL_HEADER_H
-    + PANEL_MEDIA_H
+    + CALENDAR_H
     + PRIVACY_H
     + NOTES_HEADER_H
     + PANEL_NOTES as f32 * (NOTE_H + NOTE_GAP)
@@ -415,6 +420,20 @@ pub struct Island {
     hud_serial: u64,
     scroll_acc: f32,
     menu: Option<Menu>,
+    /// The calendar replaces the media player or clock in the panel.
+    calendar_open: bool,
+    /// The month the calendar shows, as its first day.
+    calendar_month: jiff::civil::Date,
+    /// The day picked in the calendar.
+    calendar_selected: Option<jiff::civil::Date>,
+    /// The saved events, in the order they were added.
+    calendar_events: Vec<CalendarEvent>,
+    /// The event title being typed for the picked day.
+    calendar_input: String,
+    /// The event field has keyboard focus; do not auto-collapse while typing.
+    calendar_editing: bool,
+    focus_handle: FocusHandle,
+    _focus_subscription: Subscription,
 
     media: Option<MediaInfo>,
     art_url: Option<String>,
@@ -470,7 +489,7 @@ pub struct Setup {
 }
 
 impl Island {
-    pub fn new(setup: Setup, cx: &mut Context<Self>) -> Self {
+    pub fn new(setup: Setup, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let Setup {
             cfg,
             font,
@@ -524,6 +543,20 @@ impl Island {
             [(mins / 60).min(23), mins % 60]
         });
 
+        let today = crate::calendar::today();
+        let focus_handle = cx.focus_handle();
+        let focus_subscription = cx.on_blur(&focus_handle, window, |me, _, cx| {
+            me.calendar_editing = false;
+            if me.expanded && !me.hovered {
+                let delay = if me.menu.is_some() {
+                    EXPANDED_IDLE_TIMEOUT
+                } else {
+                    COLLAPSE_DELAY
+                };
+                me.schedule_collapse(delay, cx);
+            }
+            cx.notify();
+        });
         let shape = |v: f32| Spring::new(f64::from(v), SHAPE_RESPONSE, SHAPE_DAMPING, 0.05);
         let hidden = cfg.idle == IdleStyle::Hidden;
         let h = cfg.height;
@@ -563,6 +596,14 @@ impl Island {
             hud_serial: 0,
             scroll_acc: 0.0,
             menu: None,
+            calendar_open: false,
+            calendar_month: crate::calendar::month_start(today),
+            calendar_selected: Some(today),
+            calendar_events: crate::calendar::load_events(),
+            calendar_input: String::new(),
+            calendar_editing: false,
+            focus_handle,
+            _focus_subscription: focus_subscription,
             media: None,
             art_url: None,
             art: None,
@@ -728,6 +769,7 @@ impl Island {
                 self.timer_rang = false;
                 self.schedule_timer_tick(cx);
             }
+            Event::CalendarEvents(events) => self.calendar_events = events,
             Event::Volume { .. } | Event::Brightness { .. } | Event::Workspace { .. } => {}
         }
         cx.notify();
@@ -855,6 +897,11 @@ impl Island {
             if matches!(self.menu, Some(Menu::Timer)) {
                 self.menu = None;
             }
+        }
+        if !self.cfg.calendar {
+            self.calendar_open = false;
+            self.calendar_input.clear();
+            self.calendar_editing = false;
         }
         // The sinks are kept: the source only reports changes, so turning
         // the feature back on shows them at once.
@@ -1117,7 +1164,7 @@ impl Island {
         self.hovered = hovered;
         if hovered {
             self.collapse_serial += 1;
-        } else if self.expanded {
+        } else if self.expanded && !self.calendar_editing {
             // A menu is smaller than the panel that opened it, so the
             // pointer is often left outside it: only the idle timeout
             // closes a menu.
@@ -1137,7 +1184,7 @@ impl Island {
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(delay).await;
             let _ = this.update(cx, |me, cx| {
-                if me.collapse_serial == serial && !me.hovered {
+                if me.collapse_serial == serial && !me.hovered && !me.calendar_editing {
                     me.set_expanded(false, cx);
                 }
             });
@@ -1152,6 +1199,11 @@ impl Island {
         self.expanded = expanded;
         self.collapse_serial += 1;
         self.menu = None;
+        if !expanded {
+            self.calendar_open = false;
+            self.calendar_input.clear();
+            self.calendar_editing = false;
+        }
         self.awaiting_tray_menu = false;
         if expanded {
             self.hud = None;
@@ -1345,9 +1397,21 @@ impl Island {
         self.notes.iter().find(|n| n.note.id == id)
     }
 
-    /// Height of the panel's top block: header and media, or the clock.
+    /// Whether the calendar replaces the media player or clock in the panel.
+    fn calendar_shown(&self) -> bool {
+        self.cfg.calendar && self.calendar_open
+    }
+
+    /// Height of the panel's top block: header and media, or the clock,
+    /// with the calendar in place of the media player or clock.
     fn panel_top_h(&self) -> f32 {
-        if self.media.is_some() {
+        if self.calendar_shown() {
+            if self.media.is_some() {
+                PANEL_HEADER_H + CALENDAR_H
+            } else {
+                CALENDAR_H
+            }
+        } else if self.media.is_some() {
             PANEL_HEADER_H + PANEL_MEDIA_H
         } else {
             PANEL_CLOCK_H
@@ -1758,11 +1822,21 @@ enum NextFrame {
     Idle,
 }
 
+impl Focusable for Island {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus_handle.clone()
+    }
+}
+
 impl Render for Island {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         for image in self.stale_images.drain(..) {
             // An image that never reached the GPU atlas has nothing to free.
             let _ = window.drop_image(image);
+        }
+        // Hand the keyboard back when the calendar or the panel closes.
+        if !self.calendar_shown() && self.focus_handle.is_focused(window) {
+            window.blur(cx);
         }
         match self.step(window) {
             NextFrame::Now => window.request_animation_frame(),
@@ -1814,7 +1888,7 @@ impl Render for Island {
             .w(px(cw))
             .h(px(ch))
             .opacity(self.content_alpha.clamp(0.0, 1.0) as f32)
-            .child(self.content(cx));
+            .child(self.content(window, cx));
 
         div()
             .size_full()

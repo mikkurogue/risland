@@ -90,6 +90,20 @@ portals create. Cameras are found both ways: through PipeWire, and by
 watching `/dev/video*` for apps such as browsers that open the camera
 directly.
 
+### Calendar
+
+Click the date in the expanded panel to show a month calendar in place of the
+media player or the clock. The arrows change the month, Today returns to the
+current month and picks today, and clicking a day picks it. Below the grid,
+type an event title and press Enter or click Add to save it on the picked day;
+the ✕ on an event removes it, and days with events show a dot. Events are
+shared by every island and kept in `$XDG_DATA_HOME/risland/calendar.json`.
+Click the date again (or the calendar's close button) to go back. Set
+`calendar = false` to turn the calendar off.
+
+While an event title is being edited the island takes keyboard focus; press
+Escape or close the calendar to give it back.
+
 ### Timer
 
 The timer button in the panel's footer opens the timer. Scroll the hour and
@@ -150,6 +164,7 @@ reserve_space = true          # false: float over windows instead
 idle = "info"                 # info (clock + media) | pill (empty) | hidden
 clock_24h = true
 date_format = "%A, %-d %B"    # strftime, for the date in the panel
+calendar = true               # month calendar in the panel; click the date to open it
 # font = "Inter"              # unset uses fontconfig's sans-serif
 hud_timeout_ms = 1800
 media = true

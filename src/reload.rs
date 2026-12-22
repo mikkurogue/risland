@@ -153,6 +153,7 @@ mod tests {
             "sink_switching = false",
             "tray = false",
             "timer = false",
+            "calendar = false",
             "dnd = true",
         ] {
             assert_eq!(restart_reason(&old, &parse(text)), None, "{text}");

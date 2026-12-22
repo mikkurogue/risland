@@ -218,6 +218,9 @@ pub enum Event {
         timer: Option<crate::timer::Timer>,
         recents: Vec<std::time::Duration>,
     },
+    /// The calendar events changed on one island; all of them take the new
+    /// list. The island that made the change has already saved it.
+    CalendarEvents(Vec<crate::calendar::CalendarEvent>),
     Privacy(Privacy),
     /// A Bluetooth device connected or disconnected, or reported its
     /// battery. `battery` is its charge in percent, when it reports one.

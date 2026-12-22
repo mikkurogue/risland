@@ -30,6 +30,15 @@ pub fn state_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(".local/state"))
 }
 
+/// `$XDG_DATA_HOME`, or `~/.local/share`.
+pub fn data_dir() -> PathBuf {
+    env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")))
+        .unwrap_or_else(|| PathBuf::from(".local/share"))
+}
+
 /// Turns a local `file://` URI into a path, decoding percent escapes.
 pub fn file_uri_to_path(uri: &str) -> Option<PathBuf> {
     let rest = uri.strip_prefix("file://")?;

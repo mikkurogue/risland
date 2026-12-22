@@ -42,12 +42,20 @@ fn bluetooth_kind(name: &str) -> DeviceKind {
 }
 
 impl Island {
-    pub(super) fn panel_view(&self, cx: &Context<Self>) -> AnyElement {
+    pub(super) fn panel_view(&self, window: &Window, cx: &Context<Self>) -> AnyElement {
         let mut root = div().size_full().flex().flex_col();
+        let calendar = self.calendar_shown();
         root = if self.media.is_some() {
-            root.child(self.header_block()).child(self.media_block(cx))
+            let top = if calendar {
+                self.calendar_block(window, cx)
+            } else {
+                self.media_block(cx)
+            };
+            root.child(self.header_block(cx)).child(top)
+        } else if calendar {
+            root.child(self.calendar_block(window, cx))
         } else {
-            root.child(self.clock_block())
+            root.child(self.clock_block(cx))
         };
         if self.privacy_shown() {
             root = root.child(self.privacy_block());
@@ -59,7 +67,7 @@ impl Island {
     }
 
     /// The time, date and battery in one row, above the media player.
-    fn header_block(&self) -> AnyElement {
+    fn header_block(&self, cx: &Context<Self>) -> AnyElement {
         let mut root = div()
             .w_full()
             .h(px(PANEL_HEADER_H))
@@ -74,7 +82,13 @@ impl Island {
                     .items_baseline()
                     .gap(px(8.0))
                     .child(text(self.clock_text(), 15.0, FontWeight::BOLD, white(1.0)))
-                    .child(text(self.date_text(), 13.0, FontWeight::MEDIUM, white(0.6))),
+                    .child(self.date_button(
+                        cx,
+                        self.date_text(),
+                        13.0,
+                        FontWeight::MEDIUM,
+                        white(0.6),
+                    )),
             );
         if let Some(row) = self.top_right(12.0, 22.0) {
             root = root.child(row);
@@ -82,7 +96,7 @@ impl Island {
         root.into_any_element()
     }
 
-    fn clock_block(&self) -> AnyElement {
+    fn clock_block(&self, cx: &Context<Self>) -> AnyElement {
         let mut root = div()
             .w_full()
             .h(px(PANEL_CLOCK_H))
@@ -94,12 +108,19 @@ impl Island {
                 FontWeight::BOLD,
                 white(1.0),
             )))
-            .child(div().absolute().left(px(28.0)).top(px(68.0)).child(text(
-                self.date_text(),
-                13.0,
-                FontWeight::MEDIUM,
-                white(0.6),
-            )));
+            .child(
+                div()
+                    .absolute()
+                    .left(px(28.0))
+                    .top(px(68.0))
+                    .child(self.date_button(
+                        cx,
+                        self.date_text(),
+                        13.0,
+                        FontWeight::MEDIUM,
+                        white(0.6),
+                    )),
+            );
         if let Some(row) = self.top_right(14.0, 26.0) {
             root = root.child(div().absolute().right(px(24.0)).top(px(32.0)).child(row));
         }
